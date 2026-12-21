@@ -1,6 +1,8 @@
 import { initAgents } from './agents.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { woodFloor, carpet, concrete, fabric, woodPanel, plaster, grass } from './materials.js';
 import MARK from '../assets/mark.png';
 import WORDMARK from '../assets/wordmark.png';
 
@@ -18,10 +20,14 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 0.95;
 app.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
+// إضاءة محيطة وانعكاسات واقعية (غرفة افتراضية) — بتخلي الخشب والمعدن والزجاج يلمعوا طبيعي
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.42;
 const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 400);
 camera.position.set(8, 42, 46);
 
@@ -116,32 +122,16 @@ skyTex.night = canvasTexture(16, 512, (g, w, h) => {
 scene.background = skyTex.day;
 scene.fog = new THREE.Fog(0xcfe3f3, 70, 190);
 
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), mat(0x7fa86a, { roughness: 1 }));
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ map: grass().map, roughness: 1 }));
 ground.rotation.x = -Math.PI / 2; ground.position.y = -0.06; ground.receiveShadow = true;
 scene.add(ground);
 // رصيف حول المبنى
 box(W + 6, 0.1, D + 6, mat(0xb9b4aa, { roughness: 0.95 }), 0, -0.065, 0, scene, { cast: false });
 
 // ---------------------------------------------------------------- floor (wood planks)
-const floorTex = canvasTexture(1024, 1024, (g, w, h) => {
-  const rows = 16;
-  for (let r = 0; r < rows; r++) {
-    let x = -(r % 3) * 120;
-    while (x < w) {
-      const len = 240 + Math.random() * 160;
-      const l = 62 + Math.random() * 10;
-      g.fillStyle = `hsl(30, 35%, ${l}%)`;
-      g.fillRect(x, r * (h / rows), len, h / rows);
-      g.strokeStyle = 'rgba(80,50,25,0.35)';
-      g.lineWidth = 2;
-      g.strokeRect(x, r * (h / rows), len, h / rows);
-      x += len;
-    }
-  }
-});
-floorTex.wrapS = floorTex.wrapT = THREE.RepeatWrapping;
-floorTex.repeat.set(W / 6, D / 6);
-const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.55 }));
+const wf = woodFloor();
+wf.map.repeat.set(W / 7, D / 7); wf.bump.repeat.set(W / 7, D / 7);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshStandardMaterial({ map: wf.map, bumpMap: wf.bump, bumpScale: 1.2, roughness: 0.42, metalness: 0 }));
 floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; floor.position.y = 0.001;
 scene.add(floor);
 
@@ -185,8 +175,12 @@ for (const z of ZONES) {
   const cx = (z.x0 + z.x1) / 2, cz = (z.z0 + z.z1) / 2;
   z.center = new THREE.Vector3(cx, 0, cz);
   z.team = TEAM.filter(t => t.zone === z.id);
+  // سجادة بخامة موكيت، بلون ريزندل الفاتح مع لمسة خفيفة من لون القسم
+  const rugCol = new THREE.Color('#F9E1E3').lerp(new THREE.Color(z.color), 0.12).lerp(new THREE.Color('#E3B8C1'), 0.18);
+  const ct = carpet('#' + rugCol.getHexString(), { seed: z.x0 * 7 + z.z0 });
+  ct.map.repeat.set((w - 0.6) / 2, (d - 0.6) / 2); ct.bump.repeat.copy(ct.map.repeat);
   const rug = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.6, d - 0.6),
-    new THREE.MeshStandardMaterial({ color: new THREE.Color(z.color).lerp(new THREE.Color('#ffffff'), 0.74), roughness: 1 }));
+    new THREE.MeshStandardMaterial({ map: ct.map, bumpMap: ct.bump, bumpScale: 2, roughness: 1 }));
   rug.rotation.x = -Math.PI / 2; rug.position.set(cx, 0.012, cz); rug.receiveShadow = true;
   scene.add(rug);
   const edge = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(w - 0.6, d - 0.6)),
@@ -202,12 +196,13 @@ const nameTags = [];
 
 // ممرات
 for (const cz of [-6, 6.1]) {
-  const c = new THREE.Mesh(new THREE.PlaneGeometry(W - 2, 2.6), mat(0xd9d4cb, { roughness: 0.9 }));
+  const cc = concrete(); cc.map.repeat.set((W - 2) / 5, 2.6 / 5);
+  const c = new THREE.Mesh(new THREE.PlaneGeometry(W - 2, 2.6), new THREE.MeshStandardMaterial({ map: cc.map, roughness: 0.35 }));
   c.rotation.x = -Math.PI / 2; c.position.set(0, 0.008, cz); c.receiveShadow = true; scene.add(c);
 }
 
 // ---------------------------------------------------------------- walls & windows
-const wallMat = mat(0xf2efe9, { roughness: 0.9 });
+const wallMat = new THREE.MeshStandardMaterial({ map: plaster().map, roughness: 0.92 });
 const frameMat = mat(0x2d3340, { roughness: 0.4, metalness: 0.6 });
 const glassMat = new THREE.MeshPhysicalMaterial({
   color: 0xbfe3ff, transparent: true, opacity: 0.28, roughness: 0.05, metalness: 0, transmission: 0, depthWrite: false,
@@ -310,8 +305,8 @@ function glassPartition(x0, z0, x1, z1, doorAt = null) {
   box(len, 0.06, 0.1, frameMat, 0, 0.03, 0, g, { cast: false });
 }
 // ---------------------------------------------------------------- furniture
-const deskTopMat = mat(0xf5f3ef, { roughness: 0.35 });
-const deskLegMat = mat(0x30343c, { metalness: 0.7, roughness: 0.35 });
+const deskTopMat = new THREE.MeshStandardMaterial({ map: woodPanel().map, roughness: 0.38 });
+const deskLegMat = mat(0xeeeeee, { metalness: 0.6, roughness: 0.3 });
 const laptopMat = mat(0xb8bcc4, { metalness: 0.85, roughness: 0.3 });
 const chairMat = mat(0x22262e, { roughness: 0.6 });
 
@@ -346,9 +341,14 @@ function laptop(parent, x, z, rotY, accent) {
   return g;
 }
 
+const fabricCache = new Map();
+function fabricMat(color) {
+  if (!fabricCache.has(color)) { const f = fabric('#' + new THREE.Color(color).getHexString(), { seed: color % 97 }); fabricCache.set(color, new THREE.MeshStandardMaterial({ map: f.map, bumpMap: f.bump, bumpScale: 1, roughness: 0.95 })); }
+  return fabricCache.get(color);
+}
 function chair(parent, x, z, rotY, color = 0x22262e) {
   const g = group(x, z, rotY, parent);
-  const cm = mat(color, { roughness: 0.6 });
+  const cm = fabricMat(color);
   // قاعدة بخمس أرجل
   for (let i = 0; i < 5; i++) {
     const a = (i / 5) * Math.PI * 2;
@@ -718,7 +718,7 @@ glassPartition(13.2, 4.6, 26, 4.6);
 for (const x of [-20, -7, 7, 20]) { plant(x, -6, 0.6); }
 
 // ---------------------------------------------------------------- lights
-const hemi = new THREE.HemisphereLight(0xdbeeff, 0x8a7a66, 0.9);
+const hemi = new THREE.HemisphereLight(0xdbeeff, 0x8a7a66, 0.45);
 scene.add(hemi);
 const ambient = new THREE.AmbientLight(0xffffff, 0.15);
 scene.add(ambient);
@@ -760,7 +760,8 @@ function setNight(night) {
   scene.fog.color.set(night ? 0x0d1631 : 0xcfe3f3);
   sun.intensity = night ? 0.12 : 2.4;
   sun.color.set(night ? 0x8fa8ff : 0xfff1d6);
-  hemi.intensity = night ? 0.18 : 0.9;
+  hemi.intensity = night ? 0.1 : 0.45;
+  scene.environmentIntensity = night ? 0.12 : 0.42;
   ambient.intensity = night ? 0.12 : 0.15;
   windowFill.intensity = night ? 0.05 : 0.5;
   for (const p of pointLights) p.intensity = night ? 9 : 1.5;
@@ -768,7 +769,7 @@ function setNight(night) {
   for (const m of screenMats) m.emissiveIntensity = night ? 1.1 : 0.6;
   glassMat.color.set(night ? 0x334466 : 0xbfe3ff);
   ground.material.color.set(night ? 0x1d2b1d : 0x7fa86a);
-  renderer.toneMappingExposure = night ? 1.25 : 1.05;
+  renderer.toneMappingExposure = night ? 1.2 : 0.95;
   document.getElementById('btn-night').textContent = night ? '☀️ نهار' : '🌙 ليل';
 }
 
