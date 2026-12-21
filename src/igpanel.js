@@ -29,10 +29,10 @@ export function initInstagramUI(ctx) {
   function settingsHtml() {
     const has = !!igToken(), m = igMeta();
     return `<h3>📸 ربط الإنستغرام</h3>
-      <p class="note">التوكن بينحفظ <b>بس على هاد الجهاز</b>، وما بينبعت لأي مكان غير إنستغرام نفسه. ما تبعثيه بالشات لحدا. بتعمليه من developers.facebook.com ← تطبيقك ← Instagram ← API setup with Instagram login ← Generate access tokens.</p>
-      <input id="ig-k" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${has ? '•••••••• (محفوظ — الصقي توكن جديد للتغيير)' : 'الصقي الـ Access token هون (بيبلّش عادة بـ IG…)'}">
+      <p class="note">التوكن بينحفظ <b>بس على هاد الجهاز</b>، وما بينبعت لأي مكان غير إنستغرام نفسه. ما تبعثيه بالشات لحدا. بتعمليه من developers.facebook.com ← تطبيقك ← Use cases ← Instagram ← API setup with Unified login ← Generate access tokens.</p>
+      <input id="ig-k" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${has ? '•••••••• (محفوظ — الصقي توكن جديد للتغيير)' : 'الصقي الـ Access token هون'}">
       <div class="btns"><button id="ig-save">حفظ وفحص</button>${has ? '<button id="ig-test" class="alt">فحص</button><button id="ig-del" class="alt danger">فصل</button>' : ''}</div>
-      <div id="ig-msg" class="note">${has ? `✅ مربوط${m.username ? ` بـ <b>@${esc(m.username)}</b>` : ''} · التوكن بيتجدد لحاله (باقي تقريبًا ${igDaysLeft()} يوم)` : 'مش مربوط لسا.'}</div>`;
+      <div id="ig-msg" class="note">${has ? `✅ مربوط${m.username ? ` بـ <b>@${esc(m.username)}</b>` : ''} ${igDaysLeft() == null ? '' : ` · التوكن بيتجدد لحاله (باقي تقريبًا ${igDaysLeft()} يوم)`}` : 'مش مربوط لسا.'}</div>`;
   }
   function bindSettings(root) {
     const msg = $('#ig-msg', root), inp = $('#ig-k', root);
@@ -42,7 +42,7 @@ export function initInstagramUI(ctx) {
         const me = await igMe(tok);
         if (tok) setIgToken(tok), await igMe();
         inp.value = ''; cache.me = null;
-        msg.innerHTML = `✅ مربوط بـ <b>@${esc(me.username)}</b> (${esc(me.account_type || '')}) · ${n(me.followers_count)} متابعة. افتحي "📸 إنستغرام" من اللوحة.`;
+        msg.innerHTML = `✅ مربوط بـ <b>@${esc(me.username)}</b>  · ${n(me.followers_count)} متابعة. افتحي "📸 إنستغرام" من اللوحة.`;
       } catch (e) { msg.textContent = '⚠️ ' + explainIg(e); }
     };
     $('#ig-save', root).onclick = () => { const v = inp.value.trim(); if (!v) return (msg.textContent = 'الصقي التوكن أول.'); if (/\s/.test(v) || v.length < 40) return (msg.textContent = '⚠️ هاد مش شكل توكن — انسخيه كامل بدون مسافات.'); test(v); };

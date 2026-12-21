@@ -1,8 +1,10 @@
-// ربط الإنستغرام (Instagram API with Instagram Login) — مباشرة من المتصفح لـ graph.instagram.com.
+// ربط الإنستغرام — مباشرة من المتصفح. بندعم طريقتين:
+//  • Unified login (التطبيقات الجديدة): graph.facebook.com + Business Integration System User token + /{ig-id}
+//  • Instagram login (تطبيقات قديمة): graph.instagram.com + Instagram User token (60 يوم) + /me
 // التوكن بينحفظ بس على هاد الجهاز (localStorage). ولا إشي بينشر أو بينبعت بدون موافقة صريحة.
 // ملاحظة تقنية: بنستعمل بس طلبات "بسيطة" (GET + POST form) لأنه graph.instagram.com ما بيدعم preflight بشكل ثابت.
 
-const HOST = 'https://graph.instagram.com';
+const HOSTS = { fb: 'https://graph.facebook.com', ig: 'https://graph.instagram.com' };
 const V = 'v27.0';
 const LS_TOKEN = 'resindle.igToken';
 const LS_META = 'resindle.igMeta';
@@ -20,9 +22,9 @@ export class IgError extends Error {
   constructor(e, status) { super(e?.message || 'Instagram error'); this.name = 'IgError'; this.code = e?.code; this.sub = e?.error_subcode; this.status = status; }
 }
 
-async function call(path, { method = 'GET', params = {}, signal, token = igToken(), version = true } = {}) {
+async function call(path, { method = 'GET', params = {}, signal, token = igToken(), version = true, mode = igMeta().mode || 'ig' } = {}) {
   if (!token) throw new IgError({ message: 'no token', code: 'NO_TOKEN' });
-  const url = new URL(`${HOST}${version ? '/' + V : ''}/${path.replace(/^\//, '')}`);
+  const url = new URL(`${HOSTS[mode]}${version ? '/' + V : ''}/${path.replace(/^\//, '')}`);
   const body = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
     if (v == null) continue;
@@ -41,6 +43,7 @@ async function call(path, { method = 'GET', params = {}, signal, token = igToken
 export function explainIg(e) {
   if (e?.name === 'AbortError') return 'انوقف.';
   if (e?.code === 'NO_TOKEN') return 'لازم تربط/ي الإنستغرام من الإعدادات ⚙️ أول.';
+  if (e?.code === 'NO_ACCOUNT') return e.message;
   if (e?.code === 'NET') return 'ما في اتصال بالإنترنت أو إنستغرام مش متاح هلأ.';
   if (e?.code === 190) return 'التوكن انتهى أو مش صحيح. اعملي توكن جديد من Meta وحطيه بالإعدادات ⚙️.';
   if (e?.code === 10 || e?.code === 200 || e?.code === 3) return 'ما في صلاحية لهاد الإشي. تأكدي إنك فعّلتي كل الصلاحيات لما عملتي التوكن. (' + e.message + ')';
@@ -51,31 +54,51 @@ export function explainIg(e) {
 }
 
 // ---------------------------------------------------------------- الحساب والتوكن
-export async function igMe(token) {
-  const me = await call('me', { token, params: { fields: 'user_id,username,name,account_type,profile_picture_url,followers_count,follows_count,media_count' } });
-  if (!token || token === igToken()) setMeta({ username: me.username, userId: me.user_id, accountType: me.account_type });
-  return me;
+const ME_FIELDS = 'username,name,profile_picture_url,followers_count,follows_count,media_count';
+// بنعرف نوع التوكن لحاله: أول Unified (فيسبوك)، وإذا ما زبط Instagram login
+async function detect(token) {
+  let firstErr;
+  try {
+    const a = await call('me/assigned_instagram_accounts', { token, mode: 'fb' });
+    const id = a.data?.[0]?.id;
+    if (!id) throw new IgError({ message: 'ما في حساب إنستغرام مربوط بهاد التوكن — لما تعملي Generate token اختاري حساب resindle_.', code: 'NO_ACCOUNT' });
+    return { mode: 'fb', userId: String(id) };
+  } catch (e) { if (e?.code === 'NO_ACCOUNT' || e?.code === 'NET') throw e; firstErr = e; }
+  try {
+    const me = await call('me', { token, mode: 'ig', params: { fields: 'user_id' } });
+    return { mode: 'ig', userId: String(me.user_id) };
+  } catch (e) { throw firstErr?.code === 190 && e?.code === 190 ? e : firstErr || e; }
 }
+const acct = () => (igMeta().mode === 'fb' ? igMeta().userId : 'me');
+export async function igMe(token) {
+  let m = igMeta();
+  if (token || !m.mode || !m.userId) { const d = await detect(token || igToken()); m = { ...m, ...d }; }
+  const me = await call(m.mode === 'fb' ? m.userId : 'me', { token, mode: m.mode, params: { fields: ME_FIELDS + (m.mode === 'ig' ? ',account_type' : '') } });
+  me.user_id = m.userId; me.account_type ||= 'BUSINESS';
+  if (!token || token === igToken()) setMeta({ mode: m.mode, username: me.username, userId: m.userId, accountType: me.account_type });
+  return { ...me, mode: m.mode };
+}
+async function ready() { if (!igMeta().mode || !igMeta().userId) await igMe(); return acct(); }
 // التوكن الطويل بيعيش 60 يوم — بنجدده لحاله إذا صار عمره أكتر من 3 أيام (لازم يكون عمره 24 ساعة على الأقل).
 export async function igMaybeRefresh() {
-  const t = igToken(); if (!t) return false;
+  const t = igToken(); if (!t || igMeta().mode !== 'ig') return false;
   const m = igMeta(), last = m.refreshedAt || m.savedAt || 0;
   if (Date.now() - last < 3 * 864e5) return false;
   try {
-    const j = await call('refresh_access_token', { token: t, version: false, params: { grant_type: 'ig_refresh_token' } });
+    const j = await call('refresh_access_token', { token: t, version: false, mode: 'ig', params: { grant_type: 'ig_refresh_token' } });
     if (j?.access_token) { localStorage.setItem(LS_TOKEN, j.access_token); setMeta({ refreshedAt: Date.now(), expiresAt: Date.now() + (j.expires_in || 5184000) * 1000 }); return true; }
   } catch (e) { setMeta({ refreshError: explainIg(e), refreshTriedAt: Date.now() }); }
   return false;
 }
 export function igDaysLeft() {
-  const m = igMeta(); const base = m.expiresAt || ((m.refreshedAt || m.savedAt || 0) + 60 * 864e5);
+  const m = igMeta(); if (m.mode === 'fb') return null; const base = m.expiresAt || ((m.refreshedAt || m.savedAt || 0) + 60 * 864e5);
   return Math.max(0, Math.round((base - Date.now()) / 864e5));
 }
 
 // ---------------------------------------------------------------- القراءة والتحليل
 const MEDIA_FIELDS = 'id,caption,media_type,media_product_type,permalink,thumbnail_url,media_url,timestamp,like_count,comments_count';
 export async function igMedia(limit = 12, signal) {
-  const j = await call('me/media', { signal, params: { fields: MEDIA_FIELDS, limit } });
+  const j = await call(`${await ready()}/media`, { signal, params: { fields: MEDIA_FIELDS, limit } });
   return j.data || [];
 }
 export async function igMediaInsights(m, signal) {
@@ -96,10 +119,10 @@ export async function igMediaInsights(m, signal) {
 const ACCOUNT_METRICS = ['reach', 'views', 'accounts_engaged', 'total_interactions', 'profile_views', 'likes', 'comments', 'shares', 'saves', 'follows_and_unfollows'];
 export async function igAccountInsights(days = 28, signal) {
   const until = Math.floor(Date.now() / 1000), since = until - days * 86400;
-  const out = {};
+  const out = {}, a = await ready();
   await Promise.all(ACCOUNT_METRICS.map(async (metric) => {
     try {
-      const j = await call('me/insights', { signal, params: { metric, period: 'day', metric_type: 'total_value', since, until } });
+      const j = await call(`${a}/insights`, { signal, params: { metric, period: 'day', metric_type: 'total_value', since, until } });
       const d = j.data?.[0]; if (d) out[metric] = d.total_value?.value ?? null;
     } catch (e) { if (e?.name === 'AbortError') throw e; }
   }));
@@ -116,7 +139,7 @@ export const igHide = (commentId, hide = true) => call(commentId, { method: 'POS
 
 // ---------------------------------------------------------------- النشر
 export async function igPublish({ kind, url, caption, onState, signal }) {
-  const me = igMeta().userId || (await igMe()).user_id;
+  await ready(); const me = igMeta().userId;
   const p = { caption: caption || undefined };
   if (kind === 'image') p.image_url = url;
   else if (kind === 'reel') { p.media_type = 'REELS'; p.video_url = url; p.share_to_feed = true; }
@@ -139,18 +162,18 @@ export async function igPublish({ kind, url, caption, onState, signal }) {
   return { id: done.id, permalink };
 }
 export async function igPublishLimit() {
-  const me = igMeta().userId || (await igMe()).user_id;
+  await ready(); const me = igMeta().userId;
   const j = await call(`${me}/content_publishing_limit`, { params: { fields: 'config,quota_usage' } });
   const d = j.data?.[0] || {}; return { used: d.quota_usage ?? 0, total: d.config?.quota_total ?? 100 };
 }
 
 // ---------------------------------------------------------------- الرسائل (DM)
 export async function igConversations(signal) {
-  const j = await call('me/conversations', { signal, params: { platform: 'instagram', fields: 'id,updated_time,participants,messages.limit(1){message,from,created_time}', limit: 25 } });
+  const j = await call(`${await ready()}/conversations`, { signal, params: { platform: 'instagram', fields: 'id,updated_time,participants,messages.limit(1){message,from,created_time}', limit: 25 } });
   return j.data || [];
 }
 export async function igMessages(convId, signal) {
   const j = await call(convId, { signal, params: { fields: 'participants,messages.limit(25){id,message,from,to,created_time,attachments,story,shares}' } });
   return { participants: j.participants?.data || [], messages: (j.messages?.data || []).slice().sort((x, y) => new Date(x.created_time) - new Date(y.created_time)) };
 }
-export const igSendDM = (igsid, text) => call('me/messages', { method: 'POST', params: { recipient: { id: igsid }, message: { text } } });
+export const igSendDM = async (igsid, text) => call(`${await ready()}/messages`, { method: 'POST', params: { recipient: { id: igsid }, message: { text } } });
