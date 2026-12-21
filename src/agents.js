@@ -2,6 +2,7 @@
 import { BRAND_KB, ROLES, TEAM_DIRECTORY } from './knowledge.js';
 import { runAgent, explainError, getKey, setKey, testKey, getCost, resetCost } from './ai.js';
 import { loadPeople } from './people.js';
+import { initInstagramUI } from './igpanel.js';
 
 const LS_THREADS = 'resindle.threads';
 const LS_NOTES = 'resindle.notes';
@@ -395,7 +396,7 @@ export function initAgents(O) {
         const [label, cls] = STATUS[m.status] || STATUS.review;
         h += `<div class="m bot" data-id="${m.id}">${m.report ? '<span class="tag">📊 تقرير الفريق</span>' : ''}${m.meeting ? '<span class="tag">🗣️ محضر الاجتماع</span>' : ''}<div class="md">${md(m.text)}</div>` +
           (m.sources?.length ? `<details class="src"><summary>🔗 مصادر (${m.sources.length})</summary>${m.sources.slice(0, 12).map((s) => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a>`).join('')}</details>` : '') +
-          `<div class="acts"><span class="st ${cls}">${label}</span><button data-act="copy">📋 نسخ</button><button data-act="ok">✅ اعتماد</button><button data-act="edit">✏️ تعديل</button></div><time>${fmtTime(m.ts)}</time></div>`;
+          `<div class="acts"><span class="st ${cls}">${label}</span><button data-act="copy">📋 نسخ</button><button data-act="ok">✅ اعتماد</button><button data-act="edit">✏️ تعديل</button>${IG_STAFF.has(id) ? '<button data-act="ig">📸 للنشر</button>' : ''}</div><time>${fmtTime(m.ts)}</time></div>`;
       }
     }
     if (working) h += `<div class="m bot live"><div class="md"><p class="typing">⌨️ عم تشتغل…</p></div></div>`;
@@ -422,6 +423,7 @@ export function initAgents(O) {
   function act(id, mid, what) {
     const m = threads[id].find((x) => x.id === mid); if (!m) return;
     if (what === 'copy') return copyText(m.text);
+    if (what === 'ig') return ig.open('publish', { caption: m.text.replace(/\*\*/g, '').trim().slice(0, 2200) });
     if (what === 'ok') { m.status = 'approved'; toast('انعتمد ✅'); }
     if (what === 'edit') { m.status = 'changes'; ta.value = 'عدّلي: '; ta.focus(); }
     save(); setStatus(id, runtime[id].status); renderThread(mid);
@@ -493,6 +495,7 @@ export function initAgents(O) {
       <input id="k" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${has ? '•••••••• (محفوظ — اكتب/ي مفتاح جديد للتغيير)' : 'sk-ant-…'}">
       <div class="btns"><button id="k-save">حفظ</button><button id="k-test" class="alt">فحص المفتاح</button>${has ? '<button id="k-del" class="alt danger">حذف</button>' : ''}</div>
       <div id="k-msg" class="note">${has ? '✅ في مفتاح محفوظ.' : 'ما في مفتاح لسا. بتجيبه من platform.claude.com ← API Keys.'}</div>
+      ${ig.settingsHtml()}
       <h3>📝 معلومات إضافية للفريق</h3>
       <p class="note">كلشي بتكتب/ي هون بيعرفوه كل الموظفات: مدة وتكلفة الشحن، سياسة الإرجاع، طرق الدفع، ساعات الرد، رقم التواصل، عروض حالية…</p>
       <textarea id="notes" rows="5" placeholder="مثال: الشحن 2–4 أيام عمل، 30₪، مجاني فوق 300₪…">${esc(localStorage.getItem(LS_NOTES) || '')}</textarea>
@@ -515,6 +518,7 @@ export function initAgents(O) {
       catch (e) { msg.textContent = '⚠️ ' + explainError(e); }
     };
     $('#k-del', mbody)?.addEventListener('click', () => { setKey(''); openSettings(); toast('انحذف المفتاح'); });
+    ig.bindSettings(mbody);
     $('#n-save', mbody).onclick = () => { localStorage.setItem(LS_NOTES, $('#notes', mbody).value); toast('انحفظت المعلومات ✅'); };
     $('#c-reset', mbody).onclick = () => { resetCost(); openSettings(); };
     $('#h-clear', mbody).onclick = () => {
@@ -645,16 +649,36 @@ export function initAgents(O) {
   }
 
 
+  // ================================================================ إنستغرام
+  const IG_STAFF = new Set(['maya', 'joud', 'leen', 'muna', 'salma']);
+  // مسودة سريعة من موظفة (بدون ما تنضاف للمحادثة) — الموظفة بتبين إنها عم تشتغل بالمكتب
+  async function draft(id, prompt) {
+    if (!getKey()) { openSettings(); throw new Error('لازم مفتاح Claude API أول'); }
+    const was = runtime[id].status; if (was === 'idle') setStatus(id, 'working');
+    try {
+      const r = await runAgent({ system: systemFor(id), messages: [{ role: 'user', content: prompt }], maxTokens: 2500, countTask: false });
+      return r.text.trim().replace(/^["«“]|["»”]$/g, '');
+    } catch (e) { throw new Error(explainError(e)); }
+    finally { if (was === 'idle') setStatus(id, 'idle'); }
+  }
+  function sendToAgent(id, text) {
+    if (!getKey()) { openSettings(); toast('لازم تحط/ي مفتاح Claude API أول'); return; }
+    if (runtime[id].status !== 'idle') { toast(`${byId[id].name} مشغولة هلأ — جربي بعد شوي`); return; }
+    closeModal(); openDrawer(id, true); runTask(id, text);
+  }
+  const ig = initInstagramUI({ modal, mbody, toast, draft, sendToAgent, openSettings: () => openSettings() });
+
   let toastT;
   function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.remove('hidden'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.add('hidden'), 2200); }
 
   // ================================================================ أزرار اللوحة الرئيسية
   const row = document.createElement('div'); row.className = 'row';
-  row.innerHTML = `<button id="btn-board">📋 الفريق والمهام <span id="badge" class="badge hidden">0</span></button><button id="btn-settings" class="alt">⚙️ الإعدادات</button><button id="btn-meet" class="meet">🗣️ اجتماع</button>`;
+  row.innerHTML = `<button id="btn-board">📋 الفريق والمهام <span id="badge" class="badge hidden">0</span></button><button id="btn-settings" class="alt">⚙️ الإعدادات</button><button id="btn-meet" class="meet">🗣️ اجتماع</button><button id="btn-ig" class="ig">📸 إنستغرام</button>`;
   $('#zones').before(row);
   $('#btn-board').onclick = () => openBoard();
   $('#btn-settings').onclick = openSettings;
   $('#btn-meet').onclick = openMeeting;
+  $('#btn-ig').onclick = () => ig.open();
   const live = $('#stat-live'); if (live) live.textContent = Object.keys(figures).length;
   function refreshCounts() {
     const n = allDeliverables().filter((d) => d.m.status === 'review').length;
@@ -669,5 +693,5 @@ export function initAgents(O) {
     setTimeout(() => toast('👋 الفريق وصل! اضغط/ي على أي موظفة. أول إشي: ⚙️ حط/ي مفتاح Claude API'), 900);
   }
 
-  O.agents = { openDrawer, openBoard, openSettings, openMeeting, startMeeting, endMeeting, runTask, orchestrate, figures, threads };
+  O.agents = { openDrawer, openBoard, openSettings, openMeeting, startMeeting, endMeeting, runTask, ig, orchestrate, figures, threads };
 }
