@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
 // =====================================================================
-//  المكتب الذكي — AI Office (3D)
+//  Resindle — AI Office (3D)
 //  الخطوة 1: المكتب فقط. كل مكتب عمل (seat) محفوظ في OFFICE.seats
 //  حتى نضيف موظفي الذكاء الاصطناعي في الخطوة الجاية.
 // =====================================================================
@@ -219,6 +219,22 @@ windowWall(D, X1, 0, false, 7);          // يمين
 // الجدار الأمامي مع مدخل بالنص
 windowWall(W / 2 - 2, -(W / 4 + 1), Z1, true, 5);
 windowWall(W / 2 - 2, W / 4 + 1, Z1, true, 5);
+// لافتة الشركة فوق المدخل (Resindle)
+{
+  const tex = canvasTexture(2048, 400, (g, w, h) => {
+    g.fillStyle = '#1b1418'; roundRect(g, 0, 0, w, h, 60); g.fill();
+    g.strokeStyle = '#e8b4c4'; g.lineWidth = 10; roundRect(g, 18, 18, w - 36, h - 36, 46); g.stroke();
+    g.textAlign = 'center'; g.fillStyle = '#ffffff';
+    g.font = 'bold 230px Georgia, "Times New Roman", serif';
+    g.fillText('Resindle', w / 2, 270);
+  });
+  const signMat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.35, roughness: 0.4 });
+  const sign = new THREE.Mesh(new THREE.BoxGeometry(8, 1.56, 0.12), [frameMat, frameMat, frameMat, frameMat, signMat, frameMat]);
+  sign.position.set(0, H + 1.1, Z1 + 0.15); sign.castShadow = true;
+  scene.add(sign);
+  for (const sx of [-3, 3]) box(0.1, 0.5, 0.1, frameMat, sx, H + 0.2, Z1 + 0.1);
+}
+
 // باب زجاجي بالمدخل
 const doorG = group(0, Z1);
 box(4, 0.3, T, frameMat, 0, H - 0.15, 0, doorG);

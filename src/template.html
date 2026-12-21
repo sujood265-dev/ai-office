@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>المكتب الذكي — AI Office</title>
-<meta name="claude:search" content="A 3D virtual office in the browser for a team of AI agents. You orbit, zoom and fly between departments, a glass meeting room, a lounge and a management office, with desks, laptops, chairs, windows and day or night lighting. Similar to a virtual office or isometric office simulator.">
+<title>Resindle — المكتب</title>
+<meta name="claude:search" content="The Resindle 3D virtual office in the browser for a team of AI agents. You orbit, zoom and fly between departments, a glass meeting room, a lounge and a management office, with desks, laptops, chairs, windows and day or night lighting. Similar to a virtual office or isometric office simulator.">
 <style>
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1020; font-family: Tahoma, "Segoe UI", Arial, sans-serif; }
@@ -14,6 +14,7 @@
     background: rgba(15, 20, 32, 0.82); backdrop-filter: blur(10px); color: #e8edf5;
     border: 1px solid rgba(255,255,255,0.08); border-radius: 16px; box-shadow: 0 10px 30px rgba(0,0,0,0.35);
   }
+  #panel h1.brand { font-size: 26px; letter-spacing: 0.5px; font-family: Georgia, "Times New Roman", serif; }
   #panel h1 { margin: 0 0 2px; font-size: 20px; }
   #panel .sub { margin: 0 0 12px; font-size: 12px; color: #93a0b5; }
   .stats { display: flex; gap: 8px; margin-bottom: 12px; }
@@ -54,11 +55,11 @@
 </head>
 <body>
 <div id="app"></div>
-<div id="loading">جاري تحميل المكتب…</div>
+<div id="loading">Resindle · جاري تحميل المكتب…</div>
 <div id="panel">
   <button id="btn-toggle" aria-label="إظهار/إخفاء اللوحة">☰</button>
-  <h1>🏢 المكتب الذكي</h1>
-  <p class="sub">مكتب فريق الـ AI Agents — المرحلة 1: المبنى</p>
+  <h1 class="brand">Resindle</h1>
+  <p class="sub">مكتب فريق الـ AI Agents</p>
   <div class="stats">
     <div class="stat"><b id="stat-zones">0</b><span>أقسام</span></div>
     <div class="stat"><b id="stat-seats">0</b><span>مقاعد جاهزة</span></div>
