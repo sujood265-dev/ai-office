@@ -36,6 +36,11 @@
   .zone-btn:hover { background: rgba(255, 255, 255, 0.9); border-color: rgba(197, 130, 148, 0.4); }
   .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
   .nm { flex: 1; }
+  .rooms { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+  .room-btn { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border: 1px solid transparent; border-radius: 999px; background: rgba(255,255,255,0.55); font: inherit; font-size: 12px; color: inherit; cursor: pointer; }
+  .room-btn:hover { background: #fff; border-color: rgba(197,130,148,0.4); }
+  .zone-btn { padding: 8px 10px; margin-bottom: 5px; }
+  .nm small { display: block; font-size: 11px; color: var(--soft); margin-top: 2px; }
   .cnt { font-size: 11px; color: var(--soft); }
   .row { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
   .row button {
@@ -68,8 +73,8 @@
   <p class="sub">مكتب فريق الـ AI Agents</p>
   <div class="stats">
     <div class="stat"><b id="stat-zones">0</b><span>أقسام</span></div>
-    <div class="stat"><b id="stat-seats">0</b><span>مقاعد جاهزة</span></div>
-    <div class="stat"><b>0</b><span>موظفين</span></div>
+    <div class="stat"><b id="stat-seats">0</b><span>موظفات</span></div>
+    <div class="stat"><b>0</b><span>بالمكتب الآن</span></div>
   </div>
   <div id="zones"></div>
   <div class="row">
