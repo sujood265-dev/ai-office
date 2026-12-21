@@ -289,7 +289,7 @@ class Person {
   fwd() { return new THREE.Vector3(Math.sin(this.root.rotation.y), 0, Math.cos(this.root.rotation.y)); }
 
   // ------------------------------------------------ مشاوير
-  standPoint() { return this.seat.position.clone().addScaledVector(new THREE.Vector3(Math.sin(this.seat.rotationY), 0, Math.cos(this.seat.rotationY)), -0.75); }
+  standPoint(seat = this.cur || this.seat) { return seat.position.clone().addScaledVector(new THREE.Vector3(Math.sin(seat.rotationY), 0, Math.cos(seat.rotationY)), -0.75); }
   goTo(points, then) {
     this.path = points.slice(); this.then = then; this.state = 'walk';
     this.model.position.set(0, 0, 0);
@@ -301,12 +301,12 @@ class Person {
     this.onDone = () => { this.root.position.copy(this.standPoint()); this.model.position.set(0, 0, 0); then(); };
     this.wait = a ? a.getClip().duration * 0.9 : 0.5;
   }
-  sitDown() {
-    this.state = 'sitting-down';
-    this.root.position.copy(this.seat.position); this.root.rotation.set(0, this.seat.rotationY, 0);
+  sitDown(seat = this.seat) {
+    this.state = 'sitting-down'; this.cur = seat;
+    this.root.position.copy(seat.position); this.root.rotation.set(0, seat.rotationY, 0);
     this.model.position.copy(this.sitOffset);
     const a = this.play('Sitting_Enter', 0.25);
-    this.onDone = () => { this.state = 'sit'; this.play(this.working ? 'Sitting_Idle_Loop' : 'Sitting_Idle_Loop', 0.4); this.next = 40 + Math.random() * 90; };
+    this.onDone = () => { this.state = 'sit'; this.play(this.talking ? 'Sitting_Talking_Loop' : 'Sitting_Idle_Loop', 0.4); this.next = 40 + Math.random() * 90; this.arrived?.(); this.arrived = null; };
     this.wait = a ? a.getClip().duration * 0.92 : 0.5;
   }
   route(dest) {
@@ -328,8 +328,35 @@ class Person {
     this.goTo(pts, () => { this.faceDir(this.seat.rotationY); this.sitDown(); });
   }
   faceDir(r) { this.root.rotation.y = r; }
+  // ------------------------------------------------ اجتماع: روحي على كرسي بغرفة الاجتماعات وارجعي بعدها
+  attend(seat, arrived) {
+    if (this.meeting === seat) return;
+    this.meeting = seat; this.arrived = arrived;
+    const o = this.office;
+    const go = (start) => this.goTo([...start, ...o.meetingIn(seat)], () => { this.faceDir(seat.rotationY); this.sitDown(seat); });
+    const fromDesk = () => { const r = o.routeFromSeat(this); if (r[r.length - 1].z < 0) r.push(new THREE.Vector3(-1, 0, 6.1)); else r.pop(); return r; };
+    if (this.state === 'sit') this.standUp(() => go(fromDesk()));
+    else if (this.state === 'idle' && this.spot) { const back = o.routeTo(this.spot.p).reverse().slice(1, 2); this.spot.busy = false; this.spot = null; go(back); }
+    else if (this.state === 'walk') { if (this.spot) { this.spot.busy = false; this.spot = null; } const p = this.root.position; go([new THREE.Vector3(-1, 0, p.z < -1 ? -6 : 6.1)]); }
+    else { this.meeting = null; setTimeout(() => this.attend(seat, arrived), 1200); }
+  }
+  leave() {
+    const seat = this.meeting; if (!seat) return;
+    this.meeting = null; this.talk(false); this.arrived = null;
+    const o = this.office;
+    const home = () => { const r = o.routeFromSeat(this).reverse(); if (r[0].z > 0) r.shift(); else r.unshift(new THREE.Vector3(-1, 0, 6.1)); return r; };
+    const go = () => this.goTo([...o.meetingIn(seat).reverse().slice(1), ...home()], () => { this.faceDir(this.seat.rotationY); this.sitDown(this.seat); });
+    if (this.state === 'sit' && this.cur === seat) this.standUp(go);
+    else if (this.state === 'walk') { this.path = [this.root.position.clone(), ...home()]; this.then = () => { this.faceDir(this.seat.rotationY); this.sitDown(this.seat); }; }
+    else setTimeout(() => { this.meeting = seat; this.leave(); }, 1200);
+  }
+  talk(on) {
+    this.talking = on;
+    if (this.state === 'sit') this.play(on ? 'Sitting_Talking_Loop' : 'Sitting_Idle_Loop', 0.4);
+  }
   setWorking(w) {
     this.working = w;
+    if (this.meeting) return;
     if (w && (this.state === 'idle')) this.goBack();
     if (w && this.state === 'walk' && this.spot) { const p = this.root.position.clone(); this.spot.busy = false; this.spot = null; this.path = [p, ...this.office.routeFromSeat(this).reverse()]; this.then = () => { this.faceDir(this.seat.rotationY); this.sitDown(); }; }
   }
@@ -355,13 +382,13 @@ class Person {
       }
     } else if (this.state === 'sit') {
       this.next -= dt;
-      if (!this.working && this.next <= 0 && this.id !== 'layla' && this.office.canWander()) this.wander();
+      if (!this.working && !this.meeting && this.next <= 0 && this.id !== 'layla' && this.office.canWander()) this.wander();
       else if (this.next <= 0) this.next = 30 + Math.random() * 60;
     } else if (this.state === 'idle') {
       this.stay -= dt; if (this.stay <= 0 || this.working) this.goBack();
     }
     this.model.updateMatrixWorld(true);
-    if (this.state === 'sit' && this.working) this.typing(t);
+    if (this.state === 'sit' && this.working && this.cur === this.seat) this.typing(t);
     // مكان الفقاعة فوق الراس
     if (this.B.head) { this.B.head.getWorldPosition(_v2); this.root.worldToLocal(_v2); this.anchor.position.set(_v2.x, _v2.y + 0.42, _v2.z); }
   }
@@ -410,11 +437,24 @@ export async function loadPeople(O, ids, onPerson) {
     // من الكرسي لممر القسم ثم للممر الرئيسي
     routeFromSeat(p) {
       const z = ZONES.find((z) => z.id === p.seat.zone);
-      const st = p.standPoint();
+      const st = p.standPoint(p.seat);
       const top = z.z1 < -6;
+      // الإدارة غرفة زجاج بابها عالجهة الغربية
+      if (z.id === 'management') return [st, new THREE.Vector3(14.1, 0, st.z), new THREE.Vector3(14.1, 0, 2.3), new THREE.Vector3(12.4, 0, 2.3), new THREE.Vector3(12.4, 0, 6.1), new THREE.Vector3(-1, 0, 6.1)];
       const aisleX = Math.abs(z.x0 + 0.8 - (-1)) < Math.abs(z.x1 - 0.8 - (-1)) ? z.x0 + 0.8 : z.x1 - 0.8;
       const corZ = top ? -6 : 6.1;
       return [st, new THREE.Vector3(aisleX, 0, st.z), new THREE.Vector3(aisleX, 0, corZ), new THREE.Vector3(-1, 0, corZ)];
+    },
+    // من الممر لكرسي بغرفة الاجتماعات (الباب عند x=-12.36) — بنلف حوالين الطاولة
+    meetingIn(seat) {
+      const D = -12.36, sp = seat.position, st = sp.clone().addScaledVector(new THREE.Vector3(Math.sin(seat.rotationY), 0, Math.cos(seat.rotationY)), -0.75);
+      const pts = [new THREE.Vector3(D, 0, 6.1), new THREE.Vector3(D, 0, 8.9)];
+      if (sp.z < 12) pts.push(new THREE.Vector3(st.x, 0, 8.9));
+      else if (sp.z > 13.2) pts.push(new THREE.Vector3(-11.2, 0, 8.9), new THREE.Vector3(-11.2, 0, 16.0), new THREE.Vector3(st.x, 0, 16.0));
+      else if (sp.x > -17.9) pts.push(new THREE.Vector3(-11.2, 0, 8.9), new THREE.Vector3(-11.2, 0, st.z));
+      else pts.push(new THREE.Vector3(-24.3, 0, 8.9), new THREE.Vector3(-24.3, 0, st.z));
+      pts.push(st);
+      return pts;
     },
     routeTo(dest) { return [new THREE.Vector3(-1, 0, -6), new THREE.Vector3(-1, 0, 6.1), new THREE.Vector3(-1, 0, 8.4), dest.clone()].filter((v, i, a) => true); },
   };

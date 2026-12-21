@@ -205,7 +205,7 @@ for (const cz of [-6, 6.1]) {
 const wallMat = new THREE.MeshStandardMaterial({ map: plaster().map, roughness: 0.92 });
 const frameMat = mat(0x2d3340, { roughness: 0.4, metalness: 0.6 });
 const glassMat = new THREE.MeshPhysicalMaterial({
-  color: 0xbfe3ff, transparent: true, opacity: 0.28, roughness: 0.05, metalness: 0, transmission: 0, depthWrite: false,
+  color: 0xcfe6f2, transparent: true, opacity: 0.42, roughness: 0.05, metalness: 0, transmission: 0, depthWrite: false, side: THREE.DoubleSide,
 });
 const sill = 0.9, top = 2.75, T = 0.25;
 
@@ -287,6 +287,26 @@ box(0.5, 0.2, D, mat(0xdedad2), X0, H + 0.1, 0);
 box(0.5, 0.2, D, mat(0xdedad2), X1, H + 0.1, 0);
 
 // جدران زجاجية داخلية (غرف مغلقة)
+const frostMat = mat(0xf6eef0, { transparent: true, opacity: 0.78, roughness: 0.6 });
+// فاصل منخفض بين الأقسام: لوح سفلي + زجاج مصنفر فوق، مع فتحة باب عند المرّ
+const dividerMat = mat(0xF3E4E7, { roughness: 0.7 });
+function lowDivider(x0, z0, x1, z1, doors = []) {
+  const len = Math.hypot(x1 - x0, z1 - z0);
+  const g = group((x0 + x1) / 2, (z0 + z1) / 2, -Math.atan2(z1 - z0, x1 - x0));
+  const horiz = Math.abs(z1 - z0) < 1e-6, a0 = horiz ? x0 : z0, dir = Math.sign((horiz ? x1 - x0 : z1 - z0)) || 1;
+  const gaps = doors.map((d) => (d - a0) * dir - len / 2).map((c) => [c - 0.75, c + 0.75]).sort((p, q) => p[0] - q[0]);
+  const parts = []; let cur = -len / 2;
+  for (const [g0, g1] of gaps) { if (g0 > cur + 0.05) parts.push([cur, g0]); cur = Math.max(cur, g1); }
+  if (cur < len / 2 - 0.05) parts.push([cur, len / 2]);
+  for (const [p0, p1] of parts) {
+    const w = p1 - p0, c = (p0 + p1) / 2;
+    box(w, 0.95, 0.07, dividerMat, c, 0.475, 0, g);
+    box(w, 0.04, 0.09, frameMat, c, 0.97, 0, g, { cast: false });
+    const gl = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.02, 0.5), frostMat); gl.position.set(c, 1.24, 0); g.add(gl);
+    box(w, 0.04, 0.08, frameMat, c, 1.5, 0, g, { cast: false });
+    for (const e of [p0, p1]) box(0.05, 1.52, 0.09, frameMat, e, 0.76, 0, g, { cast: false });
+  }
+}
 function glassPartition(x0, z0, x1, z1, doorAt = null) {
   const len = Math.hypot(x1 - x0, z1 - z0);
   const g = group((x0 + x1) / 2, (z0 + z1) / 2, -Math.atan2(z1 - z0, x1 - x0));
@@ -298,7 +318,7 @@ function glassPartition(x0, z0, x1, z1, doorAt = null) {
     const gl = new THREE.Mesh(new THREE.PlaneGeometry(pw - 0.04, H - 0.4), glassMat);
     gl.position.set(px, (H - 0.4) / 2, 0); g.add(gl);
     // شريط حماية (frosted strip)
-    box(pw - 0.04, 0.18, 0.02, mat(0xffffff, { transparent: true, opacity: 0.55 }), px, 1.2, 0, g, { cast: false });
+    box(pw - 0.04, 0.32, 0.02, frostMat, px, 1.25, 0, g, { cast: false });
   }
   for (let i = 0; i <= panels; i++) box(0.06, H - 0.4, 0.08, frameMat, -len / 2 + pw * i, (H - 0.4) / 2, 0, g, { cast: false });
   box(len, 0.08, 0.1, frameMat, 0, H - 0.4, 0, g, { cast: false });
@@ -606,6 +626,12 @@ brandPanel(5, -4.2, 0);
   sofa(0.4, 2.6, Math.PI / 2, 0xE3B8C1, 2.2); plant(-1.6, 3.6, 0.9); plant(11.6, 3.6, 0.9);
 }
 
+// ---- فواصل الأقسام (الصف الفوقاني والصف النص) — الباب عند ممر كل قسم
+lowDivider(-12.9, Z0 + 0.2, -12.9, -7.6); lowDivider(0, Z0 + 0.2, 0, -7.6); lowDivider(12.9, Z0 + 0.2, 12.9, -7.6);
+lowDivider(X0 + 0.2, -7.6, X1 - 0.2, -7.6, [-14, -1.1, 1.1, 14]);
+lowDivider(X0 + 0.2, -4.4, -2.1, -4.4); lowDivider(-12.9, -4.4, -12.9, 4.4); lowDivider(-2.1, -4.4, -2.1, 4.4);
+lowDivider(X0 + 0.2, 4.4, -2.1, 4.4, [-14, -3.2]);
+
 // ---- غرف مغلقة (زجاج)
 glassPartition(-26, 7.6, -10.2, 7.6, 9);
 glassPartition(-10.2, 7.6, -10.2, 18);
@@ -624,10 +650,10 @@ glassPartition(13.2, 4.6, 26, 4.6);
   box(5, 0.7, 0.5, mat(BRAND.deep), 0, 0.37, 0, g);
   const chairs = [];
   for (let i = 0; i < 6; i++) { const x = -3.4 + i * 1.36; chairs.push([x, -1.85, 0], [x, 1.85, Math.PI]); }
-  chairs.push([-5.1, 0, -Math.PI / 2], [5.1, 0, Math.PI / 2]);
+  chairs.push([-5.1, 0, Math.PI / 2], [5.1, 0, -Math.PI / 2]);
   for (const [x, zz, r] of chairs) {
     chair(g, x, zz, r, 0xC58294);
-    seats.push({ zone: 'meeting', position: new THREE.Vector3(cx + x, 0, cz + zz), rotationY: r + Math.PI, desk: null });
+    seats.push({ zone: 'meeting', position: new THREE.Vector3(cx + x, 0, cz + zz), rotationY: r, desk: null });
   }
   const tvTex = canvasTexture(640, 360, (c, w, h) => {
     const gr = c.createLinearGradient(0, 0, w, h); gr.addColorStop(0, '#C58294'); gr.addColorStop(1, '#E3B8C1');

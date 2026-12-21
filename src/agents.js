@@ -133,6 +133,8 @@ export function initAgents(O) {
     f.person?.setWorking(status === 'working');
     const pending = threads[id].filter((m) => m.role === 'assistant' && m.status === 'review').length;
     if (status === 'working') { f.bubble.userData.draw('⌨️ عم تشتغل…', 'rgba(197,130,148,0.95)'); f.bubble.visible = true; }
+    else if (status === 'talking') { f.bubble.userData.draw('🗣️ عم تحكي…', 'rgba(99,102,241,0.92)'); f.bubble.visible = true; }
+    else if (status === 'meeting') f.bubble.visible = false;
     else if (pending) { f.bubble.userData.draw(`📋 جاهز للمراجعة (${pending})`, 'rgba(16,150,110,0.92)'); f.bubble.visible = true; }
     else f.bubble.visible = false;
     renderTeamGrid();
@@ -276,7 +278,7 @@ export function initAgents(O) {
         while (next < tasks.length && !ac.signal.aborted) {
           const k = next++, t = tasks[k];
           let out = null;
-          if (runtime[t.agent].status === 'working') out = null;
+          if (runtime[t.agent].status !== 'idle') out = null;
           else out = await runTask(t.agent, t.task, { from: 'layla', parentAbort: ac });
           planItem.tasks[k].state = out ? 'done' : 'failed';
           results[k] = out; save(); if (openId === id) renderThread();
@@ -385,12 +387,13 @@ export function initAgents(O) {
     let h = '';
     if (!list.length) h += `<div class="empty">👋 أهلا! أنا ${esc(byId[id].name)}، ${esc(byId[id].role)}.<br>اكتب/ي مهمة أو اختار/ي اقتراح من تحت.</div>`;
     for (const m of list) {
-      if (m.role === 'user') h += `<div class="m user" data-id="${m.id}">${m.from ? `<span class="tag">📌 من ${esc(byId[m.from]?.name || '')}</span>` : ''}${m.team ? '<span class="tag">🧩 مهمة للفريق</span>' : ''}${esc(m.text).replace(/\n/g, '<br>')}<time>${fmtTime(m.ts)}</time></div>`;
+      if (m.role === 'user') h += `<div class="m user" data-id="${m.id}">${m.from ? `<span class="tag">📌 من ${esc(byId[m.from]?.name || '')}</span>` : ''}${m.team ? '<span class="tag">🧩 مهمة للفريق</span>' : ''}${m.meeting ? '<span class="tag">🗣️ موضوع اجتماع</span>' : ''}${esc(m.text).replace(/\n/g, '<br>')}<time>${fmtTime(m.ts)}</time></div>`;
       else if (m.role === 'error') h += `<div class="m err">⚠️ ${esc(m.text)}</div>`;
       else if (m.role === 'plan') h += `<div class="m plan"><b>🧩 وزّعت المهمة:</b><p>${esc(m.text)}</p><ul>${m.tasks.map((t) => `<li class="${t.state}"><a data-open="${t.agent}">${esc(byId[t.agent]?.name || t.agent)}</a> ${t.state === 'done' ? '✅' : t.state === 'failed' ? '⚠️' : '⏳'} — ${esc(t.task)}</li>`).join('')}</ul></div>`;
+      else if (m.role === 'meeting') h += `<div class="m plan"><b>🗣️ الاجتماع — ${m.people.length + 1} موظفات</b><ul>${m.people.map((p) => `<li class="${p.state}"><a data-open="${p.id}">${esc(byId[p.id]?.name || p.id)}</a> ${p.state === 'done' ? '✅' : p.state === 'failed' ? '⚠️' : p.state === 'talking' ? '🗣️' : '⏳'}${p.text ? `<details><summary>المداخلة</summary><div class="md">${md(p.text)}</div></details>` : ''}</li>`).join('')}</ul></div>`;
       else if (m.role === 'assistant') {
         const [label, cls] = STATUS[m.status] || STATUS.review;
-        h += `<div class="m bot" data-id="${m.id}">${m.report ? '<span class="tag">📊 تقرير الفريق</span>' : ''}<div class="md">${md(m.text)}</div>` +
+        h += `<div class="m bot" data-id="${m.id}">${m.report ? '<span class="tag">📊 تقرير الفريق</span>' : ''}${m.meeting ? '<span class="tag">🗣️ محضر الاجتماع</span>' : ''}<div class="md">${md(m.text)}</div>` +
           (m.sources?.length ? `<details class="src"><summary>🔗 مصادر (${m.sources.length})</summary>${m.sources.slice(0, 12).map((s) => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a>`).join('')}</details>` : '') +
           `<div class="acts"><span class="st ${cls}">${label}</span><button data-act="copy">📋 نسخ</button><button data-act="ok">✅ اعتماد</button><button data-act="edit">✏️ تعديل</button></div><time>${fmtTime(m.ts)}</time></div>`;
       }
@@ -429,6 +432,7 @@ export function initAgents(O) {
     if (!id || !text) return;
     if (!getKey()) { openSettings(); toast('لازم تحط/ي مفتاح Claude API أول'); return; }
     if (runtime[id].status === 'working') return;
+    if (runtime[id].status !== 'idle') { toast('هي بالاجتماع هلأ — بعد ما يخلص بتقدر/ي تبعث/ي'); return; }
     ta.value = '';
     if (id === 'layla' && $('.teammode input', drawer).checked) orchestrate(text);
     else runTask(id, text);
@@ -520,15 +524,137 @@ export function initAgents(O) {
     };
   }
 
+
+  // ================================================================ اجتماع: الموظفات بيمشوا لغرفة الاجتماعات، كل وحدة بتحكي مداخلتها، وليلى بتكتب المحضر
+  let meet = null;
+  const MEET_SEATS = seats.filter((s) => s.zone === 'meeting');
+  const meetHead = MEET_SEATS.reduce((a, b) => (b.position.x < a.position.x ? b : a), MEET_SEATS[0]);
+  const meetOthers = MEET_SEATS.filter((s) => s !== meetHead).sort((a, b) => (a.position.z < 12) - (b.position.z < 12) || a.position.x - b.position.x).reverse();
+  const MAX_MEET = MEET_SEATS.length - 1;
+  const bar = document.createElement('div'); bar.id = 'meetbar'; bar.className = 'hidden'; document.body.appendChild(bar);
+  function showBar(state, done = false) {
+    if (!meet) { bar.classList.add('hidden'); return; }
+    bar.innerHTML = `<span>🗣️ <b>اجتماع:</b> ${esc(meet.topic.slice(0, 40))}${meet.topic.length > 40 ? '…' : ''} · ${esc(state)}</span>` +
+      `<button data-b="look">👀 شوف/ي</button>${done ? '<button data-b="min">📝 المحضر</button>' : ''}<button data-b="end" class="alt">إنهاء</button>`;
+    bar.classList.remove('hidden');
+    bar.querySelector('[data-b=look]').onclick = lookMeeting;
+    bar.querySelector('[data-b=min]')?.addEventListener('click', () => openDrawer('layla', false));
+    bar.querySelector('[data-b=end]').onclick = endMeeting;
+  }
+  function lookMeeting() { flyTo(new THREE.Vector3(-18.3, 0.5, 11.9), new THREE.Vector3(-14.2, 5.6, 17.7), 1.4); }
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  async function startMeeting(topic, ids) {
+    if (meet) return toast('في اجتماع شغال هلأ');
+    if (!getKey()) { openSettings(); toast('لازم تحط/ي مفتاح Claude API أول'); return; }
+    const all = ['layla', ...ids].filter((id) => runtime[id].status === 'idle');
+    if (all[0] !== 'layla') return toast('ليلى مشغولة هلأ — جرب/ي بعد شوي');
+    const ac = new AbortController();
+    meet = { topic, ids: all.slice(1), ac, seats: {} };
+    all.forEach((id, k) => { const st = k === 0 ? meetHead : meetOthers[k - 1]; meet.seats[id] = st; setStatus(id, 'meeting'); figures[id].person?.attend(st); });
+    closeModal(); lookMeeting(); showBar('الفريق عم يتجمّع…');
+    const lid = 'layla';
+    threads[lid].push({ id: uid(), role: 'user', text: topic, ts: Date.now(), meeting: true });
+    const item = { id: uid(), role: 'meeting', ts: Date.now(), topic, people: meet.ids.map((id) => ({ id, state: 'wait', text: '' })) };
+    threads[lid].push(item); save(); if (openId === lid) renderThread();
+    const me = meet;
+    // استنّى لحتى يقعدوا (أو 50 ثانية)
+    for (let t = 0; t < 100 && !ac.signal.aborted; t++) {
+      if (all.every((id) => { const p = figures[id].person; return !p || (p.cur === me.seats[id] && p.state === 'sit'); })) break;
+      await sleep(500);
+    }
+    if (ac.signal.aborted) return;
+    const names = all.map((id) => `${byId[id].name} (${byId[id].role})`).join('، ');
+    try {
+      showBar('المداخلات…');
+      let next = 0;
+      const worker = async () => {
+        while (next < me.ids.length && !ac.signal.aborted) {
+          const k = next++, id = me.ids[k], p = figures[id].person;
+          item.people[k].state = 'talking'; setStatus(id, 'talking'); p?.talk(true); if (openId === lid) renderThread();
+          try {
+            const r = await runAgent({ system: systemFor(id), signal: ac.signal, maxTokens: 3000, countTask: false, onText: () => {},
+              messages: [{ role: 'user', content: `اجتماع لفريق Resindle بإدارة ليلى.\nالموضوع من إدارة الشركة:\n"""${topic}"""\n\nالحاضرات: ${names}.\n\nاحكي مداخلتك بالاجتماع من زاوية دورك أنتِ بالذات (${byId[id].role}): من 3 لـ 6 نقاط قصيرة وعملية — أفكار، معلومات بتعرفيها، مخاطر، وشو بتقدري تنفذي أنتِ هالأسبوع. بدون مقدمات وبدون كلام عام.` }] });
+            item.people[k] = { id, state: 'done', text: r.text };
+          } catch (e) {
+            item.people[k] = { id, state: 'failed', text: '' };
+            if (e?.name === 'AbortError' || ac.signal.aborted) return;
+            if (e?.name === 'NoKeyError') throw e;
+          } finally { p?.talk(false); if (meet === me) setStatus(id, 'meeting'); save(); if (openId === lid) renderThread(); }
+        }
+      };
+      await Promise.all([worker(), worker(), worker()]);
+      if (ac.signal.aborted) return;
+      const parts = item.people.filter((p) => p.text).map((p) => `## ${byId[p.id].name} — ${byId[p.id].role}\n${p.text}`);
+      if (!parts.length) throw Object.assign(new Error('ولا وحدة قدرت تحكي مداخلتها.'), { userMsg: true });
+      showBar('ليلى عم تكتب المحضر…');
+      setStatus(lid, 'talking'); figures[lid].person?.talk(true);
+      const rep = await runAgent({ system: systemFor(lid), signal: ac.signal, countTask: true,
+        onText: (t) => { if (openId === lid) updateStreaming(t); },
+        messages: [{ role: 'user', content: `أدرتِ اجتماع للفريق.\nالموضوع من إدارة الشركة:\n"""${topic}"""\n\nمداخلات الحاضرات:\n\n${parts.join('\n\n---\n\n')}\n\nاكتبي محضر الاجتماع، مختصر ومرتب:\n1. الخلاصة بسطرين\n2. أقوى الأفكار\n3. قرارات مقترحة (بتحتاج موافقة إدارة الشركة)\n4. جدول مهام: مين، شو، لإمتى\n5. أسئلة مفتوحة لإدارة الشركة` }] });
+      threads[lid].push({ id: uid(), role: 'assistant', text: rep.text, ts: Date.now(), status: 'review', meeting: true });
+      toast('📝 محضر الاجتماع جاهز عند ليلى');
+      showBar('خلص ✅', true);
+      setTimeout(() => { if (meet === me) endMeeting(); }, 40000);
+    } catch (e) {
+      if (!ac.signal.aborted) {
+        threads[lid].push({ id: uid(), role: 'error', text: e?.userMsg ? e.message : explainError(e), ts: Date.now() });
+        if (e?.name === 'NoKeyError') openSettings();
+        showBar('ما زبط ⚠️');
+        setTimeout(() => { if (meet === me) endMeeting(); }, 8000);
+      }
+    } finally {
+      figures[lid].person?.talk(false); if (meet === me) setStatus(lid, 'meeting');
+      save(); if (openId === lid) renderThread();
+    }
+  }
+  function endMeeting() {
+    if (!meet) return;
+    const me = meet; meet = null; me.ac.abort();
+    for (const id of ['layla', ...me.ids]) { figures[id].person?.leave(); setStatus(id, 'idle'); }
+    bar.classList.add('hidden');
+  }
+
+  function openMeeting() {
+    if (meet) { lookMeeting(); return; }
+    modal.dataset.kind = 'meeting'; modal.classList.remove('hidden');
+    const picked = new Set();
+    mbody.innerHTML = `<h2>🗣️ اجتماع</h2>
+      <p class="note">ليلى بتدير الاجتماع. الموظفات اللي بتختار/ي بيقوموا من مكاتبهن ويقعدوا بغرفة الاجتماعات، كل وحدة بتحكي مداخلتها من زاوية قسمها، وبالآخر ليلى بتكتب محضر فيه قرارات ومهام. (كل مداخلة = مهمة قصيرة من رصيد Claude)</p>
+      <h3>📌 موضوع الاجتماع</h3>
+      <textarea id="mt" rows="3" placeholder="مثال: خطة إطلاق زبدة الفيرومون على الإنستغرام والموقع الأسبوع الجاي"></textarea>
+      <h3>👥 مين تحضر؟ <small id="mc"></small></h3>
+      <div class="btns"><button class="alt" id="m-all">الكل</button><button class="alt" id="m-none">ولا وحدة</button></div>
+      <div class="grid" id="mg">${team.filter((a) => a.id !== 'layla').map((a) => { const busy = runtime[a.id].status !== 'idle'; return `<button class="person pick" data-id="${a.id}" ${busy ? 'disabled' : ''}><span class="av" style="background:${zoneOf(a)?.color}">${esc(a.name[0])}</span><span><b>${esc(a.name)}</b><small>${busy ? 'مشغولة هلأ' : esc(a.role)}</small></span></button>`; }).join('')}</div>
+      <div class="btns"><button id="m-go">🗣️ ابدأ الاجتماع</button></div>`;
+    const upd = () => { mbody.querySelectorAll('.pick').forEach((b) => b.classList.toggle('on', picked.has(b.dataset.id))); $('#mc', mbody).textContent = `(${picked.size} من ${MAX_MEET})`; };
+    mbody.querySelectorAll('.pick').forEach((b) => (b.onclick = () => {
+      const id = b.dataset.id;
+      if (picked.has(id)) picked.delete(id); else if (picked.size < MAX_MEET) picked.add(id); else toast(`الغرفة بتساع ${MAX_MEET} + ليلى`);
+      upd();
+    }));
+    $('#m-all', mbody).onclick = () => { for (const a of team) if (a.id !== 'layla' && runtime[a.id].status === 'idle' && picked.size < MAX_MEET) picked.add(a.id); upd(); };
+    $('#m-none', mbody).onclick = () => { picked.clear(); upd(); };
+    $('#m-go', mbody).onclick = () => {
+      const topic = $('#mt', mbody).value.trim();
+      if (!topic) return toast('اكتب/ي موضوع الاجتماع أول');
+      if (!picked.size) return toast('اختار/ي مين تحضر');
+      startMeeting(topic, [...picked]);
+    };
+    upd();
+  }
+
+
   let toastT;
   function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.remove('hidden'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.add('hidden'), 2200); }
 
   // ================================================================ أزرار اللوحة الرئيسية
   const row = document.createElement('div'); row.className = 'row';
-  row.innerHTML = `<button id="btn-board">📋 الفريق والمهام <span id="badge" class="badge hidden">0</span></button><button id="btn-settings" class="alt">⚙️ الإعدادات</button>`;
+  row.innerHTML = `<button id="btn-board">📋 الفريق والمهام <span id="badge" class="badge hidden">0</span></button><button id="btn-settings" class="alt">⚙️ الإعدادات</button><button id="btn-meet" class="meet">🗣️ اجتماع</button>`;
   $('#zones').before(row);
   $('#btn-board').onclick = () => openBoard();
   $('#btn-settings').onclick = openSettings;
+  $('#btn-meet').onclick = openMeeting;
   const live = $('#stat-live'); if (live) live.textContent = Object.keys(figures).length;
   function refreshCounts() {
     const n = allDeliverables().filter((d) => d.m.status === 'review').length;
@@ -543,5 +669,5 @@ export function initAgents(O) {
     setTimeout(() => toast('👋 الفريق وصل! اضغط/ي على أي موظفة. أول إشي: ⚙️ حط/ي مفتاح Claude API'), 900);
   }
 
-  O.agents = { openDrawer, openBoard, openSettings, runTask, orchestrate, figures, threads };
+  O.agents = { openDrawer, openBoard, openSettings, openMeeting, startMeeting, endMeeting, runTask, orchestrate, figures, threads };
 }
