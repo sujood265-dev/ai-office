@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import MARK from '../assets/mark.png';
+import WORDMARK from '../assets/wordmark.png';
 
 // =====================================================================
 //  Resindle — AI Office (3D)
@@ -219,20 +221,36 @@ windowWall(D, X1, 0, false, 7);          // يمين
 // الجدار الأمامي مع مدخل بالنص
 windowWall(W / 2 - 2, -(W / 4 + 1), Z1, true, 5);
 windowWall(W / 2 - 2, W / 4 + 1, Z1, true, 5);
-// لافتة الشركة فوق المدخل (Resindle)
+// لافتة الشركة فوق المدخل (Resindle) — ألوان الماركة واللوجو
+const BRAND = { light: '#F9E1E3', mid: '#E3B8C1', deep: '#C58294', ink: '#1F1A1B' };
 {
-  const tex = canvasTexture(2048, 400, (g, w, h) => {
-    g.fillStyle = '#1b1418'; roundRect(g, 0, 0, w, h, 60); g.fill();
-    g.strokeStyle = '#e8b4c4'; g.lineWidth = 10; roundRect(g, 18, 18, w - 36, h - 36, 46); g.stroke();
-    g.textAlign = 'center'; g.fillStyle = '#ffffff';
-    g.font = 'bold 230px Georgia, "Times New Roman", serif';
-    g.fillText('Resindle', w / 2, 270);
+  const signMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.25, roughness: 0.5 });
+  signMat.emissiveMap = signMat.map = canvasTexture(2048, 640, (g, w, h) => {
+    g.fillStyle = BRAND.light; g.fillRect(0, 0, w, h);
   });
-  const signMat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.35, roughness: 0.4 });
-  const sign = new THREE.Mesh(new THREE.BoxGeometry(8, 1.56, 0.12), [frameMat, frameMat, frameMat, frameMat, signMat, frameMat]);
-  sign.position.set(0, H + 1.1, Z1 + 0.15); sign.castShadow = true;
+  const draw = () => {
+    const c = signMat.map.image, g = c.getContext('2d'), w = c.width, h = c.height;
+    g.fillStyle = BRAND.light; g.fillRect(0, 0, w, h);
+    g.strokeStyle = BRAND.deep; g.lineWidth = 16; roundRect(g, 24, 24, w - 48, h - 48, 40); g.stroke();
+    const mh = h - 150, mw = mh * (markImg.width / markImg.height);
+    const wh = h - 230, ww = wh * (wordImg.width / wordImg.height);
+    const total = mw + 90 + ww, x0 = (w - total) / 2;
+    g.drawImage(markImg, x0, 75, mw, mh);
+    g.drawImage(wordImg, x0 + mw + 90, (h - wh) / 2, ww, wh);
+    signMat.map.needsUpdate = true;
+  };
+  const markImg = new Image(), wordImg = new Image();
+  let n = 0; const done = () => { if (++n === 2) draw(); };
+  markImg.onload = done; wordImg.onload = done;
+  markImg.src = MARK; wordImg.src = WORDMARK;
+  const frame = mat(BRAND.deep, { roughness: 0.4, metalness: 0.3 });
+  const sign = new THREE.Mesh(new THREE.BoxGeometry(7.5, 2.34, 0.14), [frame, frame, frame, frame, signMat, frame]);
+  sign.position.set(0, H + 1.45, Z1 + 0.15); sign.castShadow = true;
   scene.add(sign);
-  for (const sx of [-3, 3]) box(0.1, 0.5, 0.1, frameMat, sx, H + 0.2, Z1 + 0.1);
+  for (const sx of [-2.8, 2.8]) box(0.1, 0.5, 0.1, frame, sx, H + 0.2, Z1 + 0.1);
+  // سجادة مدخل بلون الماركة
+  const mat2 = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 2), mat(BRAND.mid, { roughness: 1 }));
+  mat2.rotation.x = -Math.PI / 2; mat2.position.set(0, 0.015, Z1 - 1.3); mat2.receiveShadow = true; scene.add(mat2);
 }
 
 // باب زجاجي بالمدخل
