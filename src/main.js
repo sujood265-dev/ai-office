@@ -1,3 +1,4 @@
+import { initAgents } from './agents.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import MARK from '../assets/mark.png';
@@ -357,7 +358,7 @@ function chair(parent, x, z, rotY, color = 0x22262e) {
   }
   cyl(0.03, 0.03, 0.38, deskLegMat, 0, 0.27, 0, g, 10);
   box(0.5, 0.08, 0.48, cm, 0, 0.48, 0, g);
-  box(0.48, 0.55, 0.07, cm, 0, 0.82, 0.24, g).rotation.x = -0.08;
+  box(0.48, 0.55, 0.07, cm, 0, 0.82, -0.24, g).rotation.x = 0.08; // الظهر ورا القاعدة (الوجه لـ +z)
   box(0.05, 0.04, 0.32, chairMat, -0.27, 0.66, 0.02, g);
   box(0.05, 0.04, 0.32, chairMat, 0.27, 0.66, 0.02, g);
   box(0.03, 0.18, 0.03, chairMat, -0.27, 0.57, 0.02, g);
@@ -811,6 +812,7 @@ document.getElementById('stat-zones').textContent = ZONES.filter(z => z.team.len
 
 // ---------------------------------------------------------------- loop
 const clock = new THREE.Clock();
+const OFFICE_FRAME = [];
 function animate() {
   const dt = clock.getDelta();
   if (fly) {
@@ -821,6 +823,8 @@ function animate() {
     if (fly.t >= 1) fly = null;
   }
   controls.update();
+  const t = clock.elapsedTime;
+  for (const fn of OFFICE_FRAME) fn(dt, t);
   renderer.render(scene, camera);
   requestAnimationFrame(animate);
 }
@@ -834,5 +838,6 @@ window.addEventListener('resize', () => {
 });
 
 // واجهة للخطوة الجاية (إضافة الموظفين)
-window.OFFICE = { THREE, scene, camera, controls, renderer, zones: ZONES, team: TEAM, seats, flyTo, focusZone, setNight };
+window.OFFICE = { THREE, scene, camera, controls, renderer, zones: ZONES, team: TEAM, seats, flyTo, focusZone, setNight, onFrame: OFFICE_FRAME };
+initAgents(window.OFFICE);
 document.getElementById('loading').remove();
