@@ -1,0 +1,3 @@
+Characters: built with MakeHuman / MPFB2 system assets (CC0 1.0) — https://static.makehumancommunity.org/
+Animations: Quaternius "Universal Animation Library" (CC0 1.0) — https://quaternius.com/
+Retargeting, hijab, outfit colors and office behaviour: src/people.js

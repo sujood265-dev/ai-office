@@ -374,7 +374,7 @@ function workstation(zone, x, z, rotY, { monitor = false, accent = '#3b82f6', ag
     box(0.05, 0.72, 0.7, deskLegMat, sx, 0.36, 0, g);
   }
   box(1.4, 0.3, 0.02, mat(0xe5e2dc), 0, 0.55, -0.36, g); // modesty panel
-  laptop(g, 0.15, 0.08, 0, accent);
+  laptop(g, 0.15, 0.16, 0, accent);
   if (monitor) {
     box(0.2, 0.01, 0.15, deskLegMat, -0.45, 0.775, -0.2, g);
     box(0.03, 0.3, 0.03, deskLegMat, -0.45, 0.92, -0.22, g);
@@ -392,9 +392,9 @@ function workstation(zone, x, z, rotY, { monitor = false, accent = '#3b82f6', ag
     s2.position.set(0.25, 1.18, -0.184); g.add(s2);
   }
   if (agent) { const tag = nameTag(agent.name, agent.role, accent); tag.position.set(0.1, 1.75, 0.95); g.add(tag); }
-  const ch = chair(g, 0.1, 0.7, Math.PI + (Math.random() - 0.5) * 0.4, 0x22262e);
+  const ch = chair(g, 0.1, 0.47, Math.PI + (Math.random() - 0.5) * 0.12, 0x22262e);
   // موقع الجلوس بالإحداثيات العالمية
-  const seatPos = new THREE.Vector3(0.1, 0, 0.7).applyAxisAngle(new THREE.Vector3(0, 1, 0), rotY).add(new THREE.Vector3(x, 0, z));
+  const seatPos = new THREE.Vector3(0.1, 0, 0.47).applyAxisAngle(new THREE.Vector3(0, 1, 0), rotY).add(new THREE.Vector3(x, 0, z));
   seats.push({ zone: zone.id, agent, position: seatPos, rotationY: rotY + Math.PI, desk: g, chair: ch });
   return g;
 }

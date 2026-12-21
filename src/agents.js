@@ -1,6 +1,7 @@
 // الموظفات الحيات: شخصيات ثلاثية الأبعاد بمكاتبهن + لوحة شغل لكل وحدة + توزيع مهام من ليلى + الإعدادات.
 import { BRAND_KB, ROLES, TEAM_DIRECTORY } from './knowledge.js';
 import { runAgent, explainError, getKey, setKey, testKey, getCost, resetCost } from './ai.js';
+import { loadPeople } from './people.js';
 
 const LS_THREADS = 'resindle.threads';
 const LS_NOTES = 'resindle.notes';
@@ -129,12 +130,23 @@ export function initAgents(O) {
   function setStatus(id, status) {
     runtime[id].status = status;
     const f = figures[id]; if (!f) return;
+    f.person?.setWorking(status === 'working');
     const pending = threads[id].filter((m) => m.role === 'assistant' && m.status === 'review').length;
     if (status === 'working') { f.bubble.userData.draw('⌨️ عم تشتغل…', 'rgba(197,130,148,0.95)'); f.bubble.visible = true; }
     else if (pending) { f.bubble.userData.draw(`📋 جاهز للمراجعة (${pending})`, 'rgba(16,150,110,0.92)'); f.bubble.visible = true; }
     else f.bubble.visible = false;
     renderTeamGrid();
   }
+
+  // موظفات واقعيات: بنحمّلهن بالخلفية وبنبدّل الشخصيات البسيطة فيهن وحدة وحدة
+  loadPeople(O, team.map((a) => a.id), (p) => {
+    const f = figures[p.id]; if (!f) return;
+    f.person = p;
+    f.g.visible = false;
+    f.bubble.position.set(0, 0, 0); p.anchor.add(f.bubble);
+    pickables.push(p.hit);
+    p.setWorking(runtime[p.id].status === 'working');
+  }).catch((e) => console.warn('people load failed', e));
 
   // حركة: كتابة عالكيبورد وقت الشغل، تنفس خفيف وقت الراحة
   O.onFrame.push((dt, t) => {
