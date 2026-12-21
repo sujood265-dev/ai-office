@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>المكتب الذكي — AI Office</title>
+<meta name="claude:search" content="A 3D virtual office in the browser for a team of AI agents. You orbit, zoom and fly between departments, a glass meeting room, a lounge and a management office, with desks, laptops, chairs, windows and day or night lighting. Similar to a virtual office or isometric office simulator.">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1020; font-family: Tahoma, "Segoe UI", Arial, sans-serif; }
+  #app { position: fixed; inset: 0; }
+  #panel {
+    position: fixed; top: 16px; right: 16px; width: 270px; padding: 16px;
+    background: rgba(15, 20, 32, 0.82); backdrop-filter: blur(10px); color: #e8edf5;
+    border: 1px solid rgba(255,255,255,0.08); border-radius: 16px; box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+  }
+  #panel h1 { margin: 0 0 2px; font-size: 20px; }
+  #panel .sub { margin: 0 0 12px; font-size: 12px; color: #93a0b5; }
+  .stats { display: flex; gap: 8px; margin-bottom: 12px; }
+  .stat { flex: 1; background: rgba(255,255,255,0.06); border-radius: 10px; padding: 8px; text-align: center; }
+  .stat b { display: block; font-size: 20px; }
+  .stat span { font-size: 11px; color: #93a0b5; }
+  .zone-btn {
+    display: flex; align-items: center; gap: 8px; width: 100%; margin-bottom: 6px; padding: 9px 10px;
+    background: rgba(255,255,255,0.04); color: inherit; border: 1px solid transparent; border-radius: 10px;
+    font: inherit; font-size: 14px; cursor: pointer; text-align: right; transition: background .15s;
+  }
+  .zone-btn:hover { background: rgba(255,255,255,0.1); border-color: rgba(255,255,255,0.12); }
+  .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  .nm { flex: 1; }
+  .cnt { font-size: 11px; color: #93a0b5; }
+  .row { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+  .row button {
+    flex: 1; padding: 8px; border: 0; border-radius: 10px; background: #2563eb; color: #fff;
+    font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap;
+  }
+  .row button.alt { background: rgba(255,255,255,0.1); }
+  .row button:hover { filter: brightness(1.15); }
+  #hint {
+    position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
+    background: rgba(15,20,32,0.75); color: #cbd5e1; padding: 8px 16px; border-radius: 999px; font-size: 13px;
+  }
+  #btn-toggle { position: absolute; top: 12px; left: 12px; width: 36px; height: 36px; border: 0; border-radius: 10px; background: rgba(255,255,255,0.1); color: #fff; font-size: 18px; cursor: pointer; }
+  #panel h1, #panel .sub { padding-left: 44px; }
+  #panel.min { width: auto; padding: 10px 56px 10px 14px; }
+  #panel.min > :not(#btn-toggle):not(h1) { display: none; }
+  #panel.min h1 { font-size: 16px; margin: 6px 0; }
+  #panel.min #btn-toggle { top: 8px; }
+  #panel { max-height: calc(100vh - 80px); overflow-y: auto; -webkit-user-select: none; user-select: none; }
+  #app canvas { touch-action: none; }
+  @media (max-width: 600px) { #panel { width: calc(100vw - 32px); } #hint { width: calc(100vw - 32px); text-align: center; border-radius: 14px; } }
+  #loading { position: fixed; inset: 0; display: grid; place-items: center; color: #fff; font-size: 20px; background: #0b1020; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="loading">جاري تحميل المكتب…</div>
+<div id="panel">
+  <button id="btn-toggle" aria-label="إظهار/إخفاء اللوحة">☰</button>
+  <h1>🏢 المكتب الذكي</h1>
+  <p class="sub">مكتب فريق الـ AI Agents — المرحلة 1: المبنى</p>
+  <div class="stats">
+    <div class="stat"><b id="stat-zones">0</b><span>أقسام</span></div>
+    <div class="stat"><b id="stat-seats">0</b><span>مقاعد جاهزة</span></div>
+    <div class="stat"><b>0</b><span>موظفين</span></div>
+  </div>
+  <div id="zones"></div>
+  <div class="row">
+    <button id="btn-overview">🗺️ منظر عام</button>
+    <button id="btn-night" class="alt">🌙 ليل</button>
+  </div>
+  <div class="row"><button id="btn-labels" class="alt">🏷️ إخفاء الأسماء</button></div>
+</div>
+<div id="hint">🖱️ اسحب للدوران · عجلة الماوس للتكبير · زر يمين للتحريك · اضغط على قسم للانتقال إليه</div>
+<script>/*__BUNDLE__*/</script>
+</body>
+</html>
