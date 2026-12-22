@@ -19,7 +19,7 @@ const TYPE = { REELS: '🎬 ريل', FEED: '🖼️ بوست', STORY: '⏳ ست�
 const typeOf = (m) => (m.media_type === 'CAROUSEL_ALBUM' ? '🗂️ كاروسيل' : TYPE[m.media_product_type] || '🖼️ بوست');
 
 export function initInstagramUI(ctx) {
-  const { modal, mbody, toast, draft, sendToAgent, openSettings } = ctx;
+  const { modal, mbody, toast, draft, sendToAgent, openSettings, onSent = () => {} } = ctx;
   let tab = 'stats';
   const cache = { me: null, media: null, ins: {}, acct: null, comments: null, convs: null };
   let pub = { kind: 'image', url: '', caption: '' };
@@ -162,7 +162,7 @@ export function initInstagramUI(ctx) {
           const t = ta.value.trim(); if (!t) return toast('اكتبي الرد أول');
           if (!confirm(`رح ينكتب هاد الرد علني تحت تعليق @${c.username}:\n\n"${t}"\n\nأبعث؟`)) return;
           b.disabled = true;
-          try { await igReply(c.id, t); c.replied = true; (c.replies ||= { data: [] }).data.push({ username: igMeta().username, text: t }); toast('انبعت الرد ✅'); renderComments(); }
+          try { await igReply(c.id, t); onSent('reply', t); c.replied = true; (c.replies ||= { data: [] }).data.push({ username: igMeta().username, text: t }); toast('انبعت الرد ✅'); renderComments(); }
           catch (e) { b.disabled = false; toast('⚠️ ' + explainIg(e)); }
         } else if (b.dataset.a === 'hide') {
           try { await igHide(c.id, !c.hidden); c.hidden = !c.hidden; toast(c.hidden ? 'انخفى التعليق' : 'رجع التعليق ظاهر'); renderComments(); }
@@ -221,7 +221,7 @@ export function initInstagramUI(ctx) {
       if (new TextEncoder().encode(t).length > 1000) return toast('الرسالة طويلة — إنستغرام بيسمح لحد 1000 بايت (~500 حرف عربي)');
       if (!confirm(`رح تنبعت هاي الرسالة لـ @${o.username || 'الزبونة'}:\n\n"${t}"\n\nأبعث؟`)) return;
       ev.currentTarget.disabled = true;
-      try { await igSendDM(o.id, t); toast('انبعتت ✅'); oc.data = null; cache.convs = null; renderConv(); }
+      try { await igSendDM(o.id, t); onSent('dm', t); toast('انبعتت ✅'); oc.data = null; cache.convs = null; renderConv(); }
       catch (e) { ev.currentTarget.disabled = false; toast('⚠️ ' + explainIg(e)); }
     };
   }
@@ -268,6 +268,7 @@ export function initInstagramUI(ctx) {
       const b = ev.currentTarget; b.disabled = true;
       try {
         const r = await igPublish({ kind: pub.kind, url: pub.url, caption: pub.caption, onState: (s) => (msg.textContent = '⏳ ' + s) });
+        if (pub.caption) onSent('caption', pub.caption);
         msg.innerHTML = `✅ انتشر! ${r.permalink ? `<a href="${esc(r.permalink)}" target="_blank" rel="noopener">افتحيه على إنستغرام</a>` : ''}`;
         pub = { kind: pub.kind, url: '', caption: '' }; cache.media = null; cache.comments = null;
         toast('انتشر على إنستغرام ✅');

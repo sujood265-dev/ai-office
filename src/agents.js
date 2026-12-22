@@ -3,6 +3,8 @@ import { BRAND_KB, ROLES, TEAM_DIRECTORY } from './knowledge.js';
 import { runAgent, explainError, getKey, setKey, testKey, getCost, resetCost } from './ai.js';
 import { loadPeople } from './people.js';
 import { initInstagramUI } from './igpanel.js';
+import { initTrainingUI, trainingSystemText, addExample } from './training.js';
+import { igToken, igMedia, igComments, igMeta } from './instagram.js';
 
 const LS_THREADS = 'resindle.threads';
 const LS_NOTES = 'resindle.notes';
@@ -198,7 +200,8 @@ export function initAgents(O) {
   function systemFor(id) {
     const notes = (localStorage.getItem(LS_NOTES) || '').trim();
     return [
-      { type: 'text', text: BRAND_KB, cache_control: { type: 'ephemeral' } },
+      { type: 'text', text: BRAND_KB },
+      { type: 'text', text: '# تدريب الفريق\n' + trainingSystemText(), cache_control: { type: 'ephemeral' } },
       { type: 'text', text: `# دورك\n${ROLES[id].mission}\n\n${TEAM_DIRECTORY}` +
         (notes ? `\n\n# معلومات إضافية من إدارة الشركة\n${notes}` : '') + `\n\nتاريخ اليوم: ${today()}` },
     ];
@@ -396,7 +399,7 @@ export function initAgents(O) {
         const [label, cls] = STATUS[m.status] || STATUS.review;
         h += `<div class="m bot" data-id="${m.id}">${m.report ? '<span class="tag">📊 تقرير الفريق</span>' : ''}${m.meeting ? '<span class="tag">🗣️ محضر الاجتماع</span>' : ''}<div class="md">${md(m.text)}</div>` +
           (m.sources?.length ? `<details class="src"><summary>🔗 مصادر (${m.sources.length})</summary>${m.sources.slice(0, 12).map((s) => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a>`).join('')}</details>` : '') +
-          `<div class="acts"><span class="st ${cls}">${label}</span><button data-act="copy">📋 نسخ</button><button data-act="ok">✅ اعتماد</button><button data-act="edit">✏️ تعديل</button>${IG_STAFF.has(id) ? '<button data-act="ig">📸 للنشر</button>' : ''}</div><time>${fmtTime(m.ts)}</time></div>`;
+          `<div class="acts"><span class="st ${cls}">${label}</span><button data-act="copy">📋 نسخ</button><button data-act="ok">✅ اعتماد</button><button data-act="edit">✏️ تعديل</button><button data-act="star" title="احفظي هاد النص كمثال على أسلوبك">⭐ هيك بحكي</button>${IG_STAFF.has(id) ? '<button data-act="ig">📸 للنشر</button>' : ''}</div><time>${fmtTime(m.ts)}</time></div>`;
       }
     }
     if (working) h += `<div class="m bot live"><div class="md"><p class="typing">⌨️ عم تشتغل…</p></div></div>`;
@@ -423,6 +426,7 @@ export function initAgents(O) {
   function act(id, mid, what) {
     const m = threads[id].find((x) => x.id === mid); if (!m) return;
     if (what === 'copy') return copyText(m.text);
+    if (what === 'star') { addExample(m.text, IG_STAFF.has(id) ? 'caption' : id === 'hiba' ? 'reply' : 'other', 'staff'); return toast('⭐ انحفظ كمثال على أسلوبك'); }
     if (what === 'ig') return ig.open('publish', { caption: m.text.replace(/\*\*/g, '').trim().slice(0, 2200) });
     if (what === 'ok') { m.status = 'approved'; toast('انعتمد ✅'); }
     if (what === 'edit') { m.status = 'changes'; ta.value = 'عدّلي: '; ta.focus(); }
@@ -666,19 +670,40 @@ export function initAgents(O) {
     if (runtime[id].status !== 'idle') { toast(`${byId[id].name} مشغولة هلأ — جربي بعد شوي`); return; }
     closeModal(); openDrawer(id, true); runTask(id, text);
   }
-  const ig = initInstagramUI({ modal, mbody, toast, draft, sendToAgent, openSettings: () => openSettings() });
+  const ig = initInstagramUI({ modal, mbody, toast, draft, sendToAgent, openSettings: () => openSettings(), onSent: (kind, text) => addExample(text, kind, 'sent') });
+  // طلب مباشر لموظفة بمحتوى (نص/صور) — للتدريب
+  async function ask(id, content, { schema = null, maxTokens = 3000 } = {}) {
+    if (!getKey()) { openSettings(); throw new Error('لازم مفتاح Claude API أول'); }
+    const was = runtime[id].status; if (was === 'idle') setStatus(id, 'working');
+    try { return (await runAgent({ system: systemFor(id), messages: [{ role: 'user', content }], schema, maxTokens, countTask: false })).text; }
+    catch (e) { throw new Error(explainError(e)); }
+    finally { if (was === 'idle') setStatus(id, 'idle'); }
+  }
+  // عيّنات من كتابتها الحقيقية على الإنستغرام
+  async function igSamples() {
+    const media = await igMedia(50);
+    const captions = media.map((m) => (m.caption || '').trim()).filter((c) => c.length > 15).slice(0, 40).map((c) => c.slice(0, 1200));
+    const me = igMeta().username, replies = [];
+    for (const m of media.filter((x) => x.comments_count > 0).slice(0, 12)) {
+      try { for (const c of await igComments(m.id)) for (const r of c.replies?.data || []) if (r.username === me && r.text) replies.push({ q: c.text, a: r.text }); } catch {}
+      if (replies.length >= 40) break;
+    }
+    return { captions, replies: replies.slice(0, 40) };
+  }
+  const training = initTrainingUI({ modal, mbody, toast, ask, ig: { connected: () => !!igToken(), samples: igSamples } });
 
   let toastT;
   function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.remove('hidden'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.add('hidden'), 2200); }
 
   // ================================================================ أزرار اللوحة الرئيسية
   const row = document.createElement('div'); row.className = 'row';
-  row.innerHTML = `<button id="btn-board">📋 الفريق والمهام <span id="badge" class="badge hidden">0</span></button><button id="btn-settings" class="alt">⚙️ الإعدادات</button><button id="btn-meet" class="meet">🗣️ اجتماع</button><button id="btn-ig" class="ig">📸 إنستغرام</button>`;
+  row.innerHTML = `<button id="btn-board">📋 الفريق والمهام <span id="badge" class="badge hidden">0</span></button><button id="btn-settings" class="alt">⚙️ الإعدادات</button><button id="btn-meet" class="meet">🗣️ اجتماع</button><button id="btn-ig" class="ig">📸 إنستغرام</button><button id="btn-train" class="train">📚 تدريب الفريق</button>`;
   $('#zones').before(row);
   $('#btn-board').onclick = () => openBoard();
   $('#btn-settings').onclick = openSettings;
   $('#btn-meet').onclick = openMeeting;
   $('#btn-ig').onclick = () => ig.open();
+  $('#btn-train').onclick = () => training.open();
   const live = $('#stat-live'); if (live) live.textContent = Object.keys(figures).length;
   function refreshCounts() {
     const n = allDeliverables().filter((d) => d.m.status === 'review').length;
@@ -693,5 +718,5 @@ export function initAgents(O) {
     setTimeout(() => toast('👋 الفريق وصل! اضغط/ي على أي موظفة. أول إشي: ⚙️ حط/ي مفتاح Claude API'), 900);
   }
 
-  O.agents = { openDrawer, openBoard, openSettings, openMeeting, startMeeting, endMeeting, runTask, ig, orchestrate, figures, threads };
+  O.agents = { openDrawer, openBoard, openSettings, openMeeting, startMeeting, endMeeting, runTask, ig, training, orchestrate, figures, threads };
 }

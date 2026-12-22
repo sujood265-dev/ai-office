@@ -49,6 +49,17 @@
   }
   .row button.alt { background: rgba(197, 130, 148, 0.22); color: var(--ink); }
   .row button.meet { flex-basis: 100%; background: #6366f1; }
+  .row button.train { flex-basis: 100%; background: #10966e; }
+  .tr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+  .tr-card { display: flex; gap: 10px; align-items: center; padding: 8px; border: 1px solid rgba(197,130,148,0.25); border-radius: 14px; background: #fff; font: inherit; color: inherit; text-align: right; cursor: pointer; }
+  .tr-card img, .tr-head img { width: 60px; height: 60px; border-radius: 12px; object-fit: cover; flex: none; background: var(--light); }
+  .tr-card b { display: block; font-size: 14px; } .tr-card small { display: block; font-size: 12px; color: var(--soft); } .tr-card em { font-style: normal; font-size: 11px; color: var(--soft); } .tr-card em.need { color: #b45309; } .tr-card em.ok { color: #10966e; }
+  .tr-head { display: flex; gap: 12px; align-items: center; margin: 6px 0; } .tr-head b { display: block; } .tr-head small { color: var(--soft); }
+  .tr-photos { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; } .tr-ph { display: flex; gap: 10px; padding: 8px; border-radius: 12px; background: var(--light); } .tr-ph img { width: 90px; height: 90px; object-fit: cover; border-radius: 10px; flex: none; } .tr-ph p { margin: 2px 0 6px; font-size: 13px; }
+  .tr-ex { position: relative; padding: 8px 10px 8px 44px; border: 1px solid rgba(197,130,148,0.25); border-radius: 12px; background: #fff; } .tr-ex p { margin: 2px 0 0; font-size: 13px; white-space: pre-wrap; } .tr-ex small { color: var(--soft); font-size: 11px; } .tr-ex button { position: absolute; top: 6px; left: 6px; padding: 4px 8px; border: 0; border-radius: 8px; background: var(--light); cursor: pointer; }
+  .tr-review { padding: 10px; border-radius: 12px; background: var(--light); } .tr-review textarea { width: 100%; box-sizing: border-box; margin: 6px 0; }
+  .filebtn { padding: 9px 14px; border-radius: 12px; background: var(--deep); color: #fff; font-size: 14px; cursor: pointer; } .filebtn.alt { background: rgba(197,130,148,0.2); color: var(--ink); }
+  #tp-note, #ts-gen, #st-style, #st-new { width: 100%; box-sizing: border-box; } #tp-cap, #modal select { width: 100%; box-sizing: border-box; margin: 4px 0; direction: rtl; text-align: right; padding: 10px; border-radius: 12px; border: 1px solid rgba(197,130,148,0.45); font: inherit; }
   .row button.ig { flex-basis: 100%; background: linear-gradient(90deg, #C58294, #e1306c); }
   .ig-user { font-size: 13px; color: var(--soft); font-weight: 400; direction: ltr; display: inline-block; }
   .ig-head { display: flex; align-items: center; gap: 12px; margin: 4px 0 10px; } .ig-head img { width: 54px; height: 54px; border-radius: 50%; object-fit: cover; border: 2px solid #E3B8C1; } .ig-head b { display: block; direction: ltr; text-align: right; } .ig-head small { color: var(--soft); font-size: 12px; }
