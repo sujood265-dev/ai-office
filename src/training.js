@@ -2,6 +2,7 @@
 // كلشي بينحفظ على هاد الجهاز، وفي "نقل لجهاز تاني" (ملف) عشان الآيباد والآيفون.
 import { CATALOG, catalogText } from './catalog.js';
 import { markChanged, syncOn } from './sync.js';
+import { confirmCost } from './ai.js';
 
 const LS = 'resindle.training';
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -151,6 +152,7 @@ export function initTrainingUI({ modal, mbody, toast, ask, ig }) {
         for (const f of files) frames.push(...(f.type.startsWith('video') ? await videoFrames(f, (k) => (msg.textContent = `⏳ عم بقطّع الفيديو… ${k} شاشة`)) : [await shrink(f, 900)]));
         frames = frames.slice(0, 60);
         if (!frames.length) throw new Error('ما قدرت أطلع شاشات من الملف');
+        if (!confirmCost(`🎞️ سارة رح تتفرج على ${frames.length} شاشة من "${name}".`, frames.length * 0.007 + Math.ceil(frames.length / 12) * 0.07 + 0.1)) { msg.textContent = 'انلغى.'; return; }
         const notes = [];
         for (let i = 0; i < frames.length; i += 12) {
           msg.textContent = `⏳ سارة عم تتفرج… (${Math.min(i + 12, frames.length)} من ${frames.length} شاشة)`;
@@ -265,6 +267,7 @@ export function initTrainingUI({ modal, mbody, toast, ask, ig }) {
   async function learn(ev) {
     const b = ev.currentTarget, msg = $('#st-msg', mbody);
     if (!ig.connected()) { msg.textContent = '⚠️ لازم يكون الإنستغرام مربوط (⚙️ الإعدادات).'; return; }
+    if (!confirmCost('🪄 مايا رح تقرا كابشناتك وردودك وتكتب دليل أسلوب.', 0.25)) return;
     b.disabled = true;
     try {
       msg.textContent = '⏳ عم بجيب الكابشنات والردود من الإنستغرام…';

@@ -32,8 +32,40 @@ function addCost(usd, task) {
   const c = getCost();
   c.monthUsd += usd; c.totalUsd += usd; if (task) c.tasks += 1;
   localStorage.setItem(LS.cost, JSON.stringify(c));
+  if (usd) { const b = budget(); if (b.credit != null) { b.spent = (b.spent || 0) + usd; setBudget(b); } }
   dispatchEvent(new CustomEvent('resindle-cost', { detail: c }));
 }
+// ------------------------------------------------------------------ الرصيد والحد الشهري (بالمكتب)
+const LS_BUDGET = 'resindle.budget';
+export function budget() { try { return JSON.parse(localStorage.getItem(LS_BUDGET) || '{}'); } catch { return {}; } }
+function setBudget(b) { localStorage.setItem(LS_BUDGET, JSON.stringify(b)); }
+// شحنت رصيد جديد: بنبلّش العد من الصفر
+export function setCredit(amount) { const b = budget(); setBudget(amount > 0 ? { ...b, credit: amount, spent: 0, out: false } : { cap: b.cap }); dispatchEvent(new CustomEvent('resindle-cost')); }
+export function setMonthlyCap(v) { setBudget({ ...budget(), cap: v > 0 ? v : undefined }); dispatchEvent(new CustomEvent('resindle-cost')); }
+export function remaining() { const b = budget(); return b.out ? 0 : b.credit != null ? Math.max(0, b.credit - (b.spent || 0)) : null; }
+const usd$ = (x) => '$' + x.toFixed(x < 10 ? 2 : 0);
+// قبل الشغل الغالي: السعر التقريبي + سؤال
+export function confirmCost(what, est) {
+  const rem = remaining(), b = budget(), c = getCost();
+  let m = `${what}\n\n💰 التكلفة التقريبية: حوالي ${usd$(est)}`;
+  if (rem != null) m += `\nضل معك تقريبًا: ${usd$(rem)}`;
+  if (rem != null && rem < est) m += `\n\n⚠️ الرصيد ممكن ما يكفي — الأحسن تشحني أول (platform.claude.com ← Billing).`;
+  if (b.cap && c.monthUsd + est > b.cap) m += `\n\n⚠️ هيك بتتجاوزي الحد الشهري اللي حطيتيه (${usd$(b.cap)}). صرفتي هالشهر ${usd$(c.monthUsd)}.`;
+  return confirm(m + '\n\nنكمل؟');
+}
+// قبل أي شغل: إذا الحد الشهري خلص أو الرصيد خلص، بنسأل (مرة كل 15 دقيقة)
+let okUntil = 0;
+function guard() {
+  if (Date.now() < okUntil) return;
+  const b = budget(), c = getCost(), rem = remaining();
+  let why = '';
+  if (b.cap && c.monthUsd >= b.cap) why = `وصلتي للحد الشهري اللي حطيتيه (${usd$(b.cap)}). صرفتي هالشهر ${usd$(c.monthUsd)}.`;
+  else if (rem != null && rem <= 0.05) why = 'حسب حساب المكتب، الرصيد بحساب Claude خلص أو قرّب يخلص.';
+  if (!why) return;
+  if (!confirm(why + '\n\nبدك الموظفات يكملوا شغل؟')) { const e = new Error('انوقف — الحد/الرصيد'); e.name = 'BudgetStop'; throw e; }
+  okUntil = Date.now() + 15 * 60e3;
+}
+
 export function resetCost() { localStorage.removeItem(LS.cost); addCost(0); }
 function usageUsd(u) {
   if (!u) return 0;
@@ -45,13 +77,14 @@ function usageUsd(u) {
 // ------------------------------------------------------------------ errors → رسالة مفهومة
 export function explainError(e) {
   if (e instanceof NoKeyError) return 'لازم تحط/ي مفتاح Claude API بالإعدادات ⚙️ أول.';
+  if (e?.name === 'BudgetStop') return 'انوقف الشغل عشان الرصيد/الحد الشهري. بتقدري تغيّريهن من ⚙️ ← 💰.';
   if (e?.name === 'AbortError' || e instanceof Anthropic.APIUserAbortError) return 'انوقف الشغل.';
   if (e instanceof Anthropic.AuthenticationError) return 'المفتاح مش صحيح أو انلغى. افحص/ي المفتاح بالإعدادات ⚙️.';
   if (e instanceof Anthropic.PermissionDeniedError) return 'المفتاح ما إله صلاحية لهاد الموديل. افحص/ي الحساب بـ Claude Console.';
   if (e instanceof Anthropic.RateLimitError) return 'ضغط كبير على الحساب (Rate limit). استنى/ي دقيقة وجرب/ي كمان مرة.';
   if (e instanceof Anthropic.BadRequestError) {
     const m = String(e.message || '');
-    if (/credit|balance|billing/i.test(m)) return 'الرصيد خلص بالحساب. اشحن/ي رصيد من Claude Console → Billing.';
+    if (/credit|balance|billing/i.test(m)) { setBudget({ ...budget(), out: true }); dispatchEvent(new CustomEvent('resindle-cost')); return '💳 الرصيد بحساب Claude خلص. اشحني من platform.claude.com ← Billing ← Add credits، وبعدين بالمكتب ⚙️ ← 💰 اكتبي قديش شحنتي. كلشي محفوظ وما ضاع إشي.'; }
     return 'في مشكلة بالطلب: ' + m.slice(0, 200);
   }
   if (e instanceof Anthropic.APIConnectionError) return 'ما في اتصال بالإنترنت أو الخدمة مش متاحة هلأ. جرب/ي كمان شوي.';
@@ -69,6 +102,7 @@ export async function testKey() {
 // system: Array<{type:'text', text, cache_control?}>, messages: [{role, content}]
 export async function runAgent({ system, messages, web = false, onText, signal, schema = null, maxTokens = 12000, countTask = true }) {
   const c = client();
+  guard();
   let msgs = messages.slice();
   let text = '';
   let usd = 0;

@@ -1,6 +1,6 @@
 // الموظفات الحيات: شخصيات ثلاثية الأبعاد بمكاتبهن + لوحة شغل لكل وحدة + توزيع مهام من ليلى + الإعدادات.
 import { BRAND_KB, ROLES, TEAM_DIRECTORY } from './knowledge.js';
-import { runAgent, explainError, getKey, setKey, testKey, getCost, resetCost } from './ai.js';
+import { runAgent, explainError, getKey, setKey, testKey, getCost, resetCost, budget, setCredit, setMonthlyCap, remaining, confirmCost } from './ai.js';
 import { loadPeople } from './people.js';
 import { initInstagramUI } from './igpanel.js';
 import { initTrainingUI, trainingSystemText, addExample, mergeTraining } from './training.js';
@@ -512,8 +512,14 @@ export function initAgents(O) {
       <p class="note">كلشي بتكتب/ي هون بيعرفوه كل الموظفات: مدة وتكلفة الشحن، سياسة الإرجاع، طرق الدفع، ساعات الرد، رقم التواصل، عروض حالية…</p>
       <textarea id="notes" rows="5" placeholder="مثال: الشحن 2–4 أيام عمل، 30₪، مجاني فوق 300₪…">${esc(localStorage.getItem(LS_NOTES) || '')}</textarea>
       <div class="btns"><button id="n-save">حفظ المعلومات</button></div>
-      <h3>💰 المصروف (تقديري)</h3>
-      <div class="cost"><div><b>$${c.monthUsd.toFixed(2)}</b><span>هالشهر</span></div><div><b>${c.tasks}</b><span>مهام هالشهر</span></div><div><b>$${c.totalUsd.toFixed(2)}</b><span>المجموع</span></div></div>
+      <h3>💰 الرصيد والمصروف</h3>
+      ${budget().out ? '<p class="note warn">💳 الرصيد بحساب Claude خلص. اشحني من <b>platform.claude.com ← Billing ← Add credits</b>، وبعدين اكتبي هون قديش شحنتي.</p>' : ''}
+      <div class="cost"><div><b>${remaining() == null ? '—' : '$' + remaining().toFixed(2)}</b><span>ضل معك (تقريبًا)</span></div><div><b>$${c.monthUsd.toFixed(2)}</b><span>هالشهر · ${c.tasks} مهمة</span></div><div><b>$${c.totalUsd.toFixed(2)}</b><span>المجموع</span></div></div>
+      <label class="lbl">شحنتي رصيد؟ اكتبي قديش (بالدولار) — المكتب بيعدّ من هون:</label>
+      <div class="btns"><input id="cr-amt" type="number" inputmode="decimal" min="0" step="1" placeholder="مثلًا 20" style="flex:1"><button id="cr-save">حفظ</button></div>
+      <label class="lbl">حد شهري للمكتب (اختياري) — إذا وصلتيله، المكتب بيسألك قبل ما يكمل:</label>
+      <div class="btns"><input id="cap-amt" type="number" inputmode="decimal" min="0" step="1" placeholder="مثلًا 30" value="${budget().cap || ''}" style="flex:1"><button id="cap-save" class="alt">حفظ</button></div>
+      <p class="note">💡 تقريبًا: رد أو كابشن 1–2 سنت · مهمة عادية 5–10 سنت · صورة 1–2 سنت · فيديو هايلايت 20–30 سنت · اجتماع حوالي دولار. قبل الأشياء الغالية المكتب بيسألك.</p>
       <p class="note">الرقم تقديري حسب الاستعمال على هاد الجهاز — الفاتورة الرسمية بـ Claude Console. بننصح تحط/ي حد شهري للمصروف هناك (Limits).</p>
       <div class="btns"><button id="c-reset" class="alt">تصفير العداد</button><button id="h-clear" class="alt danger">مسح كل المحادثات</button></div>`;
     const msg = $('#k-msg', mbody), inp = $('#k', mbody);
@@ -540,6 +546,8 @@ export function initAgents(O) {
     };
     $('#gh-del', mbody)?.addEventListener('click', () => { if (!confirm('توقفي المزامنة على هاد الجهاز؟ (المعلومات بتضل محفوظة بـ GitHub)')) return; clearSync(); openSettings(); });
     $('#c-reset', mbody).onclick = () => { resetCost(); openSettings(); };
+    $('#cr-save', mbody).onclick = () => { const v = parseFloat($('#cr-amt', mbody).value); if (!(v > 0)) return toast('اكتبي المبلغ'); setCredit(v); toast('انحفظ ✅'); openSettings(); };
+    $('#cap-save', mbody).onclick = () => { setMonthlyCap(parseFloat($('#cap-amt', mbody).value) || 0); toast('انحفظ ✅'); openSettings(); };
     $('#h-clear', mbody).onclick = () => {
       if (!confirm('أكيد بدك تمسح/ي كل المحادثات والمهام من هاد الجهاز؟')) return;
       for (const a of team) threads[a.id] = [];
@@ -572,6 +580,7 @@ export function initAgents(O) {
     if (!getKey()) { openSettings(); toast('لازم تحط/ي مفتاح Claude API أول'); return; }
     const all = ['layla', ...ids].filter((id) => runtime[id].status === 'idle');
     if (all[0] !== 'layla') return toast('ليلى مشغولة هلأ — جرب/ي بعد شوي');
+    if (!confirmCost(`🗣️ اجتماع مع ${all.length} موظفات — كل وحدة بتكتب مداخلة وليلى بتلخّص.`, 0.06 * all.length + 0.15)) return;
     const ac = new AbortController();
     meet = { topic, ids: all.slice(1), ac, seats: {} };
     all.forEach((id, k) => { const st = k === 0 ? meetHead : meetOthers[k - 1]; meet.seats[id] = st; setStatus(id, 'meeting'); figures[id].person?.attend(st); });
@@ -712,12 +721,14 @@ export function initAgents(O) {
 
   // ================================================================ أزرار اللوحة الرئيسية
   const row = document.createElement('div'); row.className = 'row';
-  row.innerHTML = `<button id="btn-board">📋 الفريق والمهام <span id="badge" class="badge hidden">0</span></button><button id="btn-settings" class="alt">⚙️ الإعدادات</button><button id="btn-meet" class="meet">🗣️ اجتماع</button><button id="btn-ig" class="ig">📸 إنستغرام</button><button id="btn-train" class="train">📚 تدريب الفريق</button>`;
+  row.innerHTML = `<button id="btn-board">📋 الفريق والمهام <span id="badge" class="badge hidden">0</span></button><button id="btn-settings" class="alt">⚙️ الإعدادات <span id="bal" class="bal"></span></button><button id="btn-meet" class="meet">🗣️ اجتماع</button><button id="btn-ig" class="ig">📸 إنستغرام</button><button id="btn-train" class="train">📚 تدريب الفريق</button>`;
   $('#zones').before(row);
   $('#btn-board').onclick = () => openBoard();
   $('#btn-settings').onclick = openSettings;
   $('#btn-meet').onclick = openMeeting;
   $('#btn-ig').onclick = () => ig.open();
+  const showBal = () => { const r = remaining(), el = $('#bal'); if (!el) return; el.textContent = r == null ? '' : r <= 0.05 ? '💳 الرصيد خلص' : `💰 $${r.toFixed(r < 10 ? 2 : 0)}`; el.classList.toggle('low', r != null && r < 2); };
+  addEventListener('resindle-cost', showBal); showBal();
   $('#btn-train').onclick = () => training.open();
   const live = $('#stat-live'); if (live) live.textContent = Object.keys(figures).length;
   function refreshCounts() {
