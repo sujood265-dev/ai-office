@@ -1,6 +1,7 @@
 // 📚 تدريب الفريق: شرح المنتجات (نص + صور)، أسلوب صاحبة الشركة، وأمثلة من كتابتها.
 // كلشي بينحفظ على هاد الجهاز، وفي "نقل لجهاز تاني" (ملف) عشان الآيباد والآيفون.
 import { CATALOG, catalogText } from './catalog.js';
+import { markChanged, syncOn } from './sync.js';
 
 const LS = 'resindle.training';
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -9,13 +10,25 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const KINDS = { caption: '📝 كابشن', reply: '💬 رد تعليق', dm: '✉️ رسالة خاص', other: '✨ غير' };
 
 export function loadTraining() {
-  try { const t = JSON.parse(localStorage.getItem(LS) || '{}'); return { notes: {}, photos: {}, style: '', examples: [], ...t }; }
-  catch { return { notes: {}, photos: {}, style: '', examples: [] }; }
+  try { const t = JSON.parse(localStorage.getItem(LS) || '{}'); return { notes: {}, photos: {}, style: '', examples: [], highlights: [], ...t }; }
+  catch { return { notes: {}, photos: {}, style: '', examples: [], highlights: [] }; }
 }
 function saveTraining(t) {
   t.updatedAt = Date.now();
-  try { localStorage.setItem(LS, JSON.stringify(t)); return true; }
+  try { localStorage.setItem(LS, JSON.stringify(t)); markChanged('training'); return true; }
   catch { return false; }
+}
+// دمج نسختين (جهازين أو ملف) بدون ما يضيع إشي
+export function mergeTraining(aStr, bStr) {
+  const P = (x) => { try { return typeof x === 'string' ? JSON.parse(x || '{}') : x || {}; } catch { return {}; } };
+  const a = { notes: {}, photos: {}, examples: [], highlights: [], ...P(aStr) }, b = { notes: {}, photos: {}, examples: [], highlights: [], ...P(bStr) };
+  const newer = (a.updatedAt || 0) >= (b.updatedAt || 0) ? a : b, older = newer === a ? b : a;
+  const m = { ...older, ...newer, notes: { ...older.notes, ...newer.notes }, photos: {} };
+  for (const k of new Set([...Object.keys(a.photos), ...Object.keys(b.photos)])) m.photos[k] = [...(a.photos[k] || []), ...(b.photos[k] || [])].filter((ph, i, arr) => arr.findIndex((x) => x.ts === ph.ts) === i);
+  m.examples = [...newer.examples, ...older.examples].filter((e, i, arr) => arr.findIndex((x) => x.text === e.text) === i).slice(0, 80);
+  m.highlights = [...newer.highlights, ...older.highlights].filter((h, i, arr) => arr.findIndex((x) => x.id === h.id) === i);
+  m.updatedAt = Date.now();
+  return JSON.stringify(m);
 }
 export function addExample(text, kind = 'other', src = 'manual') {
   text = String(text || '').trim(); if (!text) return false;
@@ -36,6 +49,11 @@ export function trainingSystemText() {
   }
   let s = catalogText(notes);
   if (t.general?.trim()) s += `\n\n# شرح عام من صاحبة الشركة عن المتجر\n${t.general.trim()}`;
+  if (t.highlights?.length) {
+    let budget = 14000; const parts = [];
+    for (const h of t.highlights) { const x = `## ${h.name}\n${h.text.trim()}`; if (budget - x.length < 0) break; budget -= x.length; parts.push(x); }
+    s += `\n\n# من هايلايت الإنستغرام (شرح صاحبة الشركة بنفسها + فيدباكات الزبونات) — هاد المرجع الأساسي لكيف نحكي عن المنتجات\n${parts.join('\n\n')}`;
+  }
   if (t.style?.trim()) s += `\n\n# أسلوب صاحبة الشركة بالكتابة (التزمي فيه بكل نص موجّه للزبونات)\n${t.style.trim()}`;
   if (t.examples.length) {
     let budget = 9000, ex = [];
@@ -45,6 +63,34 @@ export function trainingSystemText() {
   return s;
 }
 
+// فيديو → شاشات مختلفة عن بعض (كل ~1.5 ثانية، بنشيل المتشابهة)
+function videoFrames(file, onProgress) {
+  return new Promise((res, rej) => {
+    const v = document.createElement('video'); const url = URL.createObjectURL(file);
+    v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
+    const out = [], c = document.createElement('canvas'), s = document.createElement('canvas'); s.width = s.height = 16;
+    let prev = null;
+    v.onerror = () => { URL.revokeObjectURL(url); rej(new Error('الفيديو ما انفتح')); };
+    v.onloadedmetadata = async () => {
+      try {
+        const dur = v.duration || 0, step = Math.max(1.5, dur / 90);
+        const k = Math.min(1, 900 / Math.max(v.videoWidth, v.videoHeight)); c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
+        try { await v.play(); v.pause(); } catch {}
+        for (let t = 0.2; t < dur && out.length < 60; t += step) {
+          await new Promise((r) => { v.onseeked = r; v.currentTime = t; });
+          c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+          const g = s.getContext('2d'); g.drawImage(c, 0, 0, 16, 16); const px = g.getImageData(0, 0, 16, 16).data;
+          let diff = prev ? 0 : 1e9; if (prev) for (let i = 0; i < px.length; i += 4) diff += Math.abs(px[i] - prev[i]) + Math.abs(px[i + 1] - prev[i + 1]) + Math.abs(px[i + 2] - prev[i + 2]);
+          if (diff > 16 * 16 * 3 * 12) { out.push(c.toDataURL('image/jpeg', 0.8)); prev = px; onProgress?.(out.length); }
+        }
+        URL.revokeObjectURL(url); res(out);
+      } catch (e) { URL.revokeObjectURL(url); rej(e); }
+    };
+  });
+}
+function shrinkData(dataUrl, max) {
+  return new Promise((res) => { const img = new Image(); img.onload = () => { const k = Math.min(1, max / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = img.width * k; c.height = img.height * k; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); res(c.toDataURL('image/jpeg', 0.7)); }; img.onerror = () => res(''); img.src = dataUrl; });
+}
 // تصغير صورة → { b64 للإرسال, thumb للعرض }
 function shrink(file, max) {
   return new Promise((res, rej) => {
@@ -77,11 +123,52 @@ export function initTrainingUI({ modal, mbody, toast, ask, ig }) {
     const t = loadTraining();
     mbody.innerHTML = `<h2>📚 تدريب الفريق</h2>
       <p class="note">اللي بتكتبيه هون بيعرفوه <b>كل الموظفات</b> بكل مهمة. كل ما تزيدي شرح وأمثلة، بيصيروا يحكوا أكتر متلك.</p>
-      <div class="tabs">${[['style', `🗣️ أسلوبي (${t.examples.length})`], ['products', '🛍️ المنتجات'], ['store', '🏠 عن المتجر'], ['move', '📤 نقل لجهاز تاني']].map(([k, l]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="tabs">${[['style', `🗣️ أسلوبي (${t.examples.length})`], ['hl', `🎞️ الهايلايت (${t.highlights.length})`], ['products', '🛍️ المنتجات'], ['store', '🏠 عن المتجر'], ['move', '📤 نقل لجهاز تاني']].map(([k, l]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div id="tr-body">${inner}</div>`;
     mbody.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { openP = null; open(b.dataset.tab); }));
   }
-  function render() { ({ products: openP ? renderProduct : renderProducts, store: renderStore, style: renderStyle, move: renderMove })[tab](); }
+  function render() { ({ products: openP ? renderProduct : renderProducts, store: renderStore, style: renderStyle, move: renderMove, hl: renderHighlights })[tab](); }
+
+  // ---------------------------------------------------------------- 🎞️ الهايلايت
+  function renderHighlights() {
+    const t = loadTraining();
+    shell(`<p class="note">إنستغرام <b>ما بيسمح</b> لأي برنامج يقرا الهايلايت لحاله، فبنعملها هيك: صوّري شاشة (Screen Recording) وإنتِ بتتفرجي على الهايلايت، أو خدي سكرين شوتس، وارفعيهن هون. الموظفات بيشوفوا كل الشاشات وبيكتبوا الشرح والفيدباكات، وبينحفظ للأبد.</p>
+      <p class="note">⚠️ الموظفات <b>بيشوفوا الشاشة بس وما بيسمعوا الصوت</b>. إذا بتحكي بالستوري، الكلام اللي مكتوب عالشاشة (أو الترجمة التلقائية) هو اللي بيوصل.</p>
+      <label class="lbl">اسم الهايلايت</label><input id="hl-name" placeholder="مثلًا: Snow White، فيدباك، الشعر…">
+      <div class="btns"><label class="filebtn">🎬 ارفعي فيديو أو صور<input id="hl-file" type="file" accept="video/*,image/*" multiple hidden></label></div>
+      <div id="hl-msg" class="note"></div>
+      <div class="list">${t.highlights.map((h) => `<details class="tr-hl"><summary>${h.thumb ? `<img src="${h.thumb}" alt="">` : ''}<b>${esc(h.name)}</b><small>${h.frames} شاشة · ${new Date(h.ts).toLocaleDateString('ar')}</small></summary>
+        <textarea rows="12" data-hl="${h.id}">${esc(h.text)}</textarea><div class="btns"><button data-hs="${h.id}">💾 حفظ التعديل</button><button data-hd="${h.id}" class="alt danger">🗑️ حذف</button></div></details>`).join('') || '<div class="empty">لسا ما في هايلايت.</div>'}</div>`);
+    mbody.querySelectorAll('[data-hs]').forEach((b) => (b.onclick = () => { const t2 = loadTraining(); const h = t2.highlights.find((x) => x.id === b.dataset.hs); h.text = mbody.querySelector(`[data-hl="${h.id}"]`).value; saveTraining(t2); toast('انحفظ ✅'); }));
+    mbody.querySelectorAll('[data-hd]').forEach((b) => (b.onclick = () => { if (!confirm('تحذفي هاد الهايلايت من ذاكرة الفريق؟')) return; const t2 = loadTraining(); t2.highlights = t2.highlights.filter((x) => x.id !== b.dataset.hd); saveTraining(t2); renderHighlights(); }));
+    $('#hl-file', mbody).onchange = async (ev) => {
+      const files = [...(ev.target.files || [])]; if (!files.length) return;
+      const name = $('#hl-name', mbody).value.trim() || files[0].name.replace(/\.[^.]+$/, '');
+      const msg = $('#hl-msg', mbody);
+      try {
+        msg.textContent = '⏳ عم بقطّع الفيديو لشاشات…';
+        let frames = [];
+        for (const f of files) frames.push(...(f.type.startsWith('video') ? await videoFrames(f, (k) => (msg.textContent = `⏳ عم بقطّع الفيديو… ${k} شاشة`)) : [await shrink(f, 900)]));
+        frames = frames.slice(0, 60);
+        if (!frames.length) throw new Error('ما قدرت أطلع شاشات من الملف');
+        const notes = [];
+        for (let i = 0; i < frames.length; i += 12) {
+          msg.textContent = `⏳ سارة عم تتفرج… (${Math.min(i + 12, frames.length)} من ${frames.length} شاشة)`;
+          const batch = frames.slice(i, i + 12);
+          notes.push(await ask('sara', [
+            ...batch.map((d) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: d.split(',')[1] } })),
+            { type: 'text', text: `هدول شاشات (بالترتيب) من هايلايت "${name}" على إنستغرام صاحبة الشركة (جزء ${i / 12 + 1}). اكتبي كل اللي بيبين: كل نص مكتوب عالشاشة حرفيًا قدر الإمكان (بلهجتها زي ما هو)، شرح المنتجات وطريقة الاستعمال، النتائج اللي بتبين، وأي فيدباك/رسالة من زبونة (اكتبي مضمونها بدون أسماء أو يوزرنيمز). ما تخترعي إشي مش ظاهر.` },
+          ], { maxTokens: 4000 }));
+        }
+        msg.textContent = '⏳ سارة عم ترتّب كلشي…';
+        const text = await ask('sara', [{ type: 'text', text: `هاي ملاحظات من هايلايت "${name}":\n\n${notes.join('\n\n---\n\n')}\n\nرتبيها كمرجع للفريق، بالعناوين هاي (اللي إله محتوى بس):\n### شرح المنتجات (زي ما هي بتحكي)\n### طريقة الاستعمال\n### شو لازم ينحكى دايمًا (النقاط اللي بتركز عليها)\n### أسئلة متكررة وأجوبتها\n### فيدباكات الزبونات (مضمون، بدون أسماء)\n### تعابير وكلمات من أسلوبها\nخليكي دقيقة وما تزيدي إشي مش بالملاحظات.` }], { maxTokens: 5000 });
+        const thumb = await shrinkData(frames[0], 160);
+        const t2 = loadTraining(); t2.highlights.unshift({ id: uid(), name, text: text.trim(), frames: frames.length, thumb, ts: Date.now() });
+        if (!saveTraining(t2)) throw new Error('ما في مساحة كافية على الجهاز');
+        toast('انحفظ الهايلايت بذاكرة الفريق ✅'); renderHighlights();
+      } catch (e) { msg.textContent = '⚠️ ' + (e.message || e); }
+    };
+  }
 
   // ---------------------------------------------------------------- 🛍️ المنتجات
   function renderProducts() {
@@ -206,7 +293,8 @@ export function initTrainingUI({ modal, mbody, toast, ask, ig }) {
   // ---------------------------------------------------------------- 📤 نقل
   function renderMove() {
     const t = loadTraining();
-    shell(`<p class="note">التدريب محفوظ على هاد الجهاز. عشان يكون نفسه على الآيفون/الآيباد التاني:</p>
+    shell(`<p class="note">${syncOn() ? '☁️ <b>الذاكرة الدائمة شغالة</b> — كلشي بينحفظ لحاله على GitHub الخاص فيكِ وبيوصل للجهاز التاني. ما في داعي للنقل اليدوي.' : '💡 الأحسن تشغّلي <b>☁️ الذاكرة الدائمة</b> من ⚙️ الإعدادات — هيك كلشي بينحفظ للأبد وبيتزامن بين الآيباد والآيفون لحاله.'}</p>
+      <p class="note">أو نقل يدوي بملف:</p>
       <ol class="note"><li>اضغطي <b>📤 تصدير</b> هون، واحفظي الملف أو ابعتيه لحالك بـ AirDrop.</li><li>على الجهاز التاني: افتحي المكتب ← 📚 تدريب الفريق ← 📤 نقل ← <b>📥 استيراد</b> واختاري الملف.</li></ol>
       <div class="btns"><button id="mv-exp">📤 تصدير</button><label class="filebtn alt">📥 استيراد<input id="mv-imp" type="file" accept=".json,application/json" hidden></label></div>
       <p class="note">${t.updatedAt ? 'آخر تعديل: ' + new Date(t.updatedAt).toLocaleString('ar') : ''}</p>`);
@@ -222,10 +310,7 @@ export function initTrainingUI({ modal, mbody, toast, ask, ig }) {
         const inc = JSON.parse(await f.text());
         if (!inc || typeof inc !== 'object' || !('examples' in inc)) throw new Error('هاد مش ملف تدريب');
         if (!confirm('الاستيراد رح يدمج التدريب من الملف مع الموجود هون. نكمل؟')) return;
-        const t = loadTraining();
-        const m = { ...t, notes: { ...t.notes, ...inc.notes }, general: inc.general || t.general, style: inc.style || t.style, photos: { ...t.photos } };
-        for (const [k, v] of Object.entries(inc.photos || {})) m.photos[k] = [...(t.photos[k] || []), ...v.filter((ph) => !(t.photos[k] || []).some((x) => x.ts === ph.ts))];
-        m.examples = [...(inc.examples || []), ...t.examples].filter((e, i, a) => a.findIndex((x) => x.text === e.text) === i).slice(0, 80);
+        const m = JSON.parse(mergeTraining(loadTraining(), inc));
         toast(saveTraining(m) ? 'انستورد ✅' : '⚠️ ما في مساحة'); renderMove();
       } catch (e) { toast('⚠️ ' + (e.message || e)); }
     };

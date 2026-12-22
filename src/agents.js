@@ -3,7 +3,8 @@ import { BRAND_KB, ROLES, TEAM_DIRECTORY } from './knowledge.js';
 import { runAgent, explainError, getKey, setKey, testKey, getCost, resetCost } from './ai.js';
 import { loadPeople } from './people.js';
 import { initInstagramUI } from './igpanel.js';
-import { initTrainingUI, trainingSystemText, addExample } from './training.js';
+import { initTrainingUI, trainingSystemText, addExample, mergeTraining } from './training.js';
+import { markChanged, pullAll, registerMergers, syncOn, syncRepo, syncStatus, testSync, clearSync, explainSync } from './sync.js';
 import { igToken, igMedia, igComments, igMeta } from './instagram.js';
 
 const LS_THREADS = 'resindle.threads';
@@ -28,6 +29,7 @@ export function initAgents(O) {
       for (const id in threads) threads[id] = threads[id].slice(-30);
       try { localStorage.setItem(LS_THREADS, JSON.stringify(threads)); } catch {}
     }
+    markChanged('threads');
     refreshCounts();
   }
   const runtime = {}; // id → { status, abort, children }
@@ -500,6 +502,12 @@ export function initAgents(O) {
       <div class="btns"><button id="k-save">حفظ</button><button id="k-test" class="alt">فحص المفتاح</button>${has ? '<button id="k-del" class="alt danger">حذف</button>' : ''}</div>
       <div id="k-msg" class="note">${has ? '✅ في مفتاح محفوظ.' : 'ما في مفتاح لسا. بتجيبه من platform.claude.com ← API Keys.'}</div>
       ${ig.settingsHtml()}
+      <h3>☁️ الذاكرة الدائمة</h3>
+      <p class="note">بدون هاد، كلشي (التدريب، الهايلايت، المحادثات) محفوظ <b>بس على هاد الجهاز</b> وممكن يضيع. مع الذاكرة الدائمة بينحفظ بريبو GitHub <b>خاص فيكِ</b>، وبيوصل لحاله للآيباد والآيفون.</p>
+      <input id="gh-repo" dir="ltr" placeholder="sujood265-dev/resindle-office-data" value="${esc(syncRepo())}">
+      <input id="gh-tok" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${syncOn() ? '•••••••• (محفوظ — الصقي توكن جديد للتغيير)' : 'GitHub token (github_pat_…)'}">
+      <div class="btns"><button id="gh-save">حفظ وتشغيل</button>${syncOn() ? '<button id="gh-del" class="alt danger">إيقاف</button>' : ''}</div>
+      <div id="gh-msg" class="note">${syncOn() ? '✅ شغالة · ' + esc(syncStatus()) : 'مش شغالة لسا.'}</div>
       <h3>📝 معلومات إضافية للفريق</h3>
       <p class="note">كلشي بتكتب/ي هون بيعرفوه كل الموظفات: مدة وتكلفة الشحن، سياسة الإرجاع، طرق الدفع، ساعات الرد، رقم التواصل، عروض حالية…</p>
       <textarea id="notes" rows="5" placeholder="مثال: الشحن 2–4 أيام عمل، 30₪، مجاني فوق 300₪…">${esc(localStorage.getItem(LS_NOTES) || '')}</textarea>
@@ -523,7 +531,14 @@ export function initAgents(O) {
     };
     $('#k-del', mbody)?.addEventListener('click', () => { setKey(''); openSettings(); toast('انحذف المفتاح'); });
     ig.bindSettings(mbody);
-    $('#n-save', mbody).onclick = () => { localStorage.setItem(LS_NOTES, $('#notes', mbody).value); toast('انحفظت المعلومات ✅'); };
+    $('#n-save', mbody).onclick = () => { localStorage.setItem(LS_NOTES, $('#notes', mbody).value); markChanged('notes'); toast('انحفظت المعلومات ✅'); };
+    const sm = $('#gh-msg', mbody);
+    $('#gh-save', mbody).onclick = async () => {
+      sm.textContent = '⏳ عم بفحص…';
+      try { const r = await testSync($('#gh-repo', mbody).value, $('#gh-tok', mbody).value); sm.textContent = '⏳ عم بزامن…'; await pullAll(); sm.innerHTML = `✅ الذاكرة الدائمة شغالة على <b>${esc(r)}</b>. كلشي بينحفظ هناك لحاله.`; $('#gh-tok', mbody).value = ''; }
+      catch (e) { sm.textContent = '⚠️ ' + explainSync(e); }
+    };
+    $('#gh-del', mbody)?.addEventListener('click', () => { if (!confirm('توقفي المزامنة على هاد الجهاز؟ (المعلومات بتضل محفوظة بـ GitHub)')) return; clearSync(); openSettings(); });
     $('#c-reset', mbody).onclick = () => { resetCost(); openSettings(); };
     $('#h-clear', mbody).onclick = () => {
       if (!confirm('أكيد بدك تمسح/ي كل المحادثات والمهام من هاد الجهاز؟')) return;
@@ -713,6 +728,22 @@ export function initAgents(O) {
 
   team.forEach((a) => setStatus(a.id, 'idle'));
   refreshCounts();
+
+  // ☁️ مزامنة الذاكرة الدائمة
+  registerMergers({
+    training: mergeTraining,
+    threads: (a, b) => { const A = JSON.parse(a || '{}'), B = JSON.parse(b || '{}'), out = {};
+      for (const id of new Set([...Object.keys(A), ...Object.keys(B)])) out[id] = [...(A[id] || []), ...(B[id] || [])].filter((m, i, arr) => arr.findIndex((x) => x.id === m.id) === i).sort((x, y) => x.ts - y.ts).slice(-80);
+      return JSON.stringify(out); },
+    notes: (a, b) => (!b || a.includes(b) ? a : !a || b.includes(a) ? b : a + '\n' + b),
+  });
+  addEventListener('resindle-pulled', () => {
+    try { const fresh = JSON.parse(localStorage.getItem(LS_THREADS) || '{}'); for (const a of team) threads[a.id] = fresh[a.id] || []; } catch {}
+    team.forEach((a) => setStatus(a.id, runtime[a.id].status)); refreshCounts(); if (openId) renderThread();
+  });
+  const doPull = () => { if (syncOn() && !Object.values(runtime).some((r) => r.status === 'working')) pullAll().catch((e) => console.warn('sync', e)); };
+  doPull();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') doPull(); });
   if (!getKey() && !localStorage.getItem('resindle.welcomed')) {
     localStorage.setItem('resindle.welcomed', '1');
     setTimeout(() => toast('👋 الفريق وصل! اضغط/ي على أي موظفة. أول إشي: ⚙️ حط/ي مفتاح Claude API'), 900);

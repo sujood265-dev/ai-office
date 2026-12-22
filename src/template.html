@@ -58,6 +58,8 @@
   .tr-photos { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; } .tr-ph { display: flex; gap: 10px; padding: 8px; border-radius: 12px; background: var(--light); } .tr-ph img { width: 90px; height: 90px; object-fit: cover; border-radius: 10px; flex: none; } .tr-ph p { margin: 2px 0 6px; font-size: 13px; }
   .tr-ex { position: relative; padding: 8px 10px 8px 44px; border: 1px solid rgba(197,130,148,0.25); border-radius: 12px; background: #fff; } .tr-ex p { margin: 2px 0 0; font-size: 13px; white-space: pre-wrap; } .tr-ex small { color: var(--soft); font-size: 11px; } .tr-ex button { position: absolute; top: 6px; left: 6px; padding: 4px 8px; border: 0; border-radius: 8px; background: var(--light); cursor: pointer; }
   .tr-review { padding: 10px; border-radius: 12px; background: var(--light); } .tr-review textarea { width: 100%; box-sizing: border-box; margin: 6px 0; }
+  .tr-hl { border: 1px solid rgba(197,130,148,0.25); border-radius: 12px; background: #fff; padding: 8px; } .tr-hl summary { display: flex; gap: 10px; align-items: center; cursor: pointer; } .tr-hl summary img { width: 44px; height: 44px; object-fit: cover; border-radius: 8px; } .tr-hl summary small { color: var(--soft); font-size: 11px; margin-inline-start: auto; } .tr-hl textarea { width: 100%; box-sizing: border-box; margin-top: 8px; }
+  #hl-name, #gh-repo, #gh-tok { width: 100%; box-sizing: border-box; margin: 4px 0; }
   .filebtn { padding: 9px 14px; border-radius: 12px; background: var(--deep); color: #fff; font-size: 14px; cursor: pointer; } .filebtn.alt { background: rgba(197,130,148,0.2); color: var(--ink); }
   #tp-note, #ts-gen, #st-style, #st-new { width: 100%; box-sizing: border-box; } #tp-cap, #modal select { width: 100%; box-sizing: border-box; margin: 4px 0; direction: rtl; text-align: right; padding: 10px; border-radius: 12px; border: 1px solid rgba(197,130,148,0.45); font: inherit; }
   .row button.ig { flex-basis: 100%; background: linear-gradient(90deg, #C58294, #e1306c); }
@@ -148,7 +150,7 @@
   #modal h2 { margin: 0 0 12px; font-size: 20px; } #modal h3 { margin: 18px 0 6px; font-size: 15px; color: var(--deep); }
   #modal .note { font-size: 13px; color: var(--soft); margin: 4px 0 8px; line-height: 1.6; }
   #modal input, #modal textarea { width: 100%; padding: 10px; border: 1px solid rgba(197,130,148,0.45); border-radius: 12px; font: inherit; font-size: 16px; background: #fff; color: var(--ink); direction: ltr; text-align: left; }
-  #modal textarea, #modal #p-idea { direction: rtl; text-align: right; }
+  #modal textarea, #modal #p-idea, #modal #hl-name { direction: rtl; text-align: right; }
   .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
   .btns button, .tabs button { padding: 9px 14px; border: 0; border-radius: 12px; background: var(--deep); color: #fff; font: inherit; font-size: 14px; cursor: pointer; }
   .btns button.alt, .tabs button { background: rgba(197,130,148,0.2); color: var(--ink); } .btns .danger { color: #8a1c1c; }
